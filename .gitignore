@@ -7,3 +7,4 @@ logs/
 *.zip
 config.json
 usage_snapshot.js
+.commandcode/
