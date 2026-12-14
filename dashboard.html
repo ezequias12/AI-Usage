@@ -6,517 +6,371 @@
   <title>AI Usage Telemetry — Antigravity &amp; Claude</title>
   <style>
     :root {
+      color-scheme: dark;
       --bg-base: #0b0d12;
-      --bg-surface: #12151e;
-      --bg-elevated: #181c28;
-      --border: rgba(255, 255, 255, 0.08);
-      --border-strong: rgba(255, 255, 255, 0.16);
-      --text-primary: #f1f5f9;
-      --text-secondary: #94a3b8;
-      --text-muted: #64748b;
-      --agy: #2dd4bf;
-      --agy-soft: rgba(45, 212, 191, 0.12);
-      --claude: #f59e0b;
-      --claude-soft: rgba(245, 158, 11, 0.12);
-      --ok: #34d399;
-      --warn: #fbbf24;
-      --danger: #f87171;
-      --mono: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
-      --sans: "Segoe UI", system-ui, -apple-system, sans-serif;
+      --surface: #141820;
+      --raised: #202631;
+      --line: #2b323e;
+      --text: #f2f5fc;
+      --text-secondary: #c0c9d9;
+      --text-muted: #9baac0;
+      --accent: #b7baff;
+      --agy: #36d6bf;
+      --claude: #ffb552;
+      --ok: #59dfac;
+      --warn: #ffd167;
+      --danger: #ff868e;
+      --pad: clamp(14px, 1.6vw, 22px);
+      --gap: 16px;
     }
-
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
     body {
       background: var(--bg-base);
-      color: var(--text-primary);
-      font-family: var(--sans);
-      line-height: 1.5;
-      padding: 24px 28px 48px;
-      max-width: 1320px;
-      margin: 0 auto;
+      color: var(--text);
+      font: 14px/1.45 "Segoe UI", system-ui, sans-serif;
+      font-variant-numeric: tabular-nums;
+      max-width: 1440px;
+      margin: auto;
+      padding: 22px clamp(16px, 2.1vw, 32px);
     }
-
-    /* Header */
-    .topbar {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 16px;
-      padding-bottom: 20px;
-      border-bottom: 1px solid var(--border);
-      margin-bottom: 24px;
-    }
-
-    .brand {
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-    }
-
-    .brand h1 {
-      font-size: 1.35rem;
-      font-weight: 600;
-      letter-spacing: -0.02em;
-      display: flex;
-      align-items: center;
-      gap: 10px;
-    }
-
-    .live-dot {
-      width: 8px;
-      height: 8px;
-      border-radius: 50%;
-      background: var(--ok);
-      display: inline-block;
-    }
-
-    .meta-line {
-      font-size: 0.8rem;
-      color: var(--text-secondary);
-      font-family: var(--mono);
-    }
-
-    .controls {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 10px;
-    }
-
-    .seg-group {
-      display: inline-flex;
-      background: var(--bg-surface);
-      border: 1px solid var(--border);
+    h1, h2, h3, p, dl, dd { margin: 0; }
+    h1 { font-size: 19px; letter-spacing: -.5px; }
+    h2 { font-size: 16px; letter-spacing: -.25px; }
+    h3, dt { color: var(--text-secondary); font-size: 13px; font-weight: 500; }
+    button, select, input {
+      font: inherit;
+      font-size: 13px;
+      color: inherit;
+      background: var(--surface);
+      border: 1px solid var(--line);
       border-radius: 8px;
-      padding: 3px;
+      padding: 7px 11px;
     }
-
-    .seg-btn {
-      background: transparent;
-      border: none;
-      color: var(--text-secondary);
-      font-size: 0.82rem;
-      font-weight: 500;
-      padding: 6px 12px;
-      border-radius: 6px;
-      cursor: pointer;
-      transition: background 0.15s, color 0.15s;
-    }
-
-    .seg-btn:hover { color: var(--text-primary); }
-    .seg-btn.active {
-      background: var(--bg-elevated);
-      color: var(--text-primary);
-      box-shadow: inset 0 0 0 1px var(--border-strong);
-    }
-
-    select.ctrl-select {
-      background: var(--bg-surface);
-      color: var(--text-primary);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 7px 10px;
-      font-size: 0.82rem;
-      cursor: pointer;
-    }
-
-    .refresh-btn {
-      display: inline-flex;
-      align-items: center;
-      gap: 7px;
-      background: #e2e8f0;
-      color: #0b0d12;
-      border: none;
-      border-radius: 8px;
-      padding: 8px 14px;
-      font-size: 0.84rem;
-      font-weight: 600;
-      cursor: pointer;
-      transition: opacity 0.15s, transform 0.1s;
-    }
-
-    .refresh-btn:hover { opacity: 0.92; }
-    .refresh-btn:active { transform: scale(0.98); }
-    .refresh-btn.loading svg { animation: spin 0.7s linear infinite; }
-
-    @keyframes spin { to { transform: rotate(360deg); } }
-
-    /* Date banner when inspecting past day */
-    .day-banner {
-      display: none;
-      align-items: center;
-      justify-content: space-between;
-      background: var(--bg-surface);
-      border: 1px solid var(--border-strong);
-      border-radius: 8px;
-      padding: 10px 14px;
-      margin-bottom: 18px;
-      font-size: 0.85rem;
-    }
-    .day-banner.visible { display: flex; }
-    .day-banner button {
-      background: var(--bg-elevated);
-      color: var(--text-primary);
-      border: 1px solid var(--border-strong);
-      border-radius: 6px;
-      padding: 4px 10px;
-      font-size: 0.8rem;
-      cursor: pointer;
-    }
-
-    /* KPI Strip */
-    .kpi-grid {
-      display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
-      gap: 14px;
-      margin-bottom: 20px;
-    }
-
-    @media (max-width: 920px) {
-      .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    }
-    @media (max-width: 540px) {
-      .kpi-grid { grid-template-columns: 1fr; }
-    }
-
-    .card {
-      background: var(--bg-surface);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 16px 18px;
-    }
-
-    .kpi-label {
-      font-size: 0.76rem;
-      text-transform: uppercase;
-      letter-spacing: 0.06em;
-      color: var(--text-muted);
-      margin-bottom: 6px;
-    }
-
-    .kpi-value {
-      font-size: 1.75rem;
-      font-weight: 600;
-      font-family: var(--mono);
-      letter-spacing: -0.03em;
-      line-height: 1.15;
-    }
-
-    .kpi-sub {
-      margin-top: 8px;
-      font-size: 0.8rem;
-      color: var(--text-secondary);
+    button, select { cursor: pointer; }
+    button:hover:enabled, select:hover { background: var(--raised); border-color: #535f70; }
+    :disabled { cursor: default; opacity: .6; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+    svg { width: 17px; height: 17px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+    .row, .topbar, .section-head, .actions, .seg-group, .status, .legend, .provider, .budget-line, .pace-line {
       display: flex;
       align-items: center;
-      justify-content: space-between;
       gap: 8px;
     }
-
-    .budget-bar {
-      height: 5px;
-      background: rgba(255, 255, 255, 0.07);
-      border-radius: 99px;
-      overflow: hidden;
-      margin-top: 10px;
+    .topbar, .section-head, .budget-line, .pace-line { justify-content: space-between; flex-wrap: wrap; }
+    .topbar { margin-bottom: 20px; }
+    .logo { width: 38px; height: 38px; margin-right: 4px; }
+    .status, .subtitle, .pace-line, .metric-note, .footnote { font-size: 12px; color: var(--text-muted); }
+    .status { gap: 6px; }
+    .live-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--text-muted); }
+    .live-dot[data-state="live"] { background: var(--ok); box-shadow: 0 0 8px #59dfac55; }
+    .live-dot[data-state="offline"] { background: var(--warn); }
+    .live-dot[data-state="error"] { background: var(--danger); }
+    .link { padding: 0; color: var(--accent); background: transparent; border: 0; font-size: inherit; text-decoration: underline; }
+    .actions { flex-wrap: wrap; }
+    .seg-group { padding: 3px; gap: 2px; border: 1px solid var(--line); border-radius: 10px; background: #10141b; }
+    .seg-btn { background: transparent; border: 0; color: var(--text-secondary); padding: 5px 12px; border-radius: 6px; }
+    .seg-btn[aria-pressed="true"] { background: #303747; color: white; box-shadow: inset 0 0 0 1px #424b5e; }
+    .icon-btn { padding: 9px; display: grid; place-items: center; }
+    @media (prefers-reduced-motion: no-preference) {
+      .loading svg { animation: spin .9s linear infinite; }
+      @keyframes spin { to { transform: rotate(360deg); } }
     }
-
-    .budget-fill {
-      height: 100%;
-      width: 0%;
-      transition: width 0.3s ease;
-    }
-
-    /* Chart Section */
-    .chart-card {
-      margin-bottom: 20px;
-    }
-
-    .section-head {
+    main { display: grid; gap: var(--gap); grid-template-columns: minmax(0,1fr); }
+    .card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: var(--pad); min-width: 0; }
+    .day-banner, .empty-state { background: #1b2031; color: var(--text-secondary); border-radius: 10px; padding: 10px 15px; }
+    .summary { padding: 0; background: linear-gradient(112deg, #1c2135, var(--surface) 34%); }
+    .overview { display: grid; grid-template-columns: minmax(0, .6fr) minmax(0,1fr) minmax(0,1.12fr); padding: var(--pad) 0; }
+    .overview > * { padding: 0 var(--pad); min-width: 0; overflow-wrap: anywhere; }
+    .overview > * + *, .metrics > * + * { border-left: 1px solid var(--line); }
+    .overview h2 { font-size: 14px; color: var(--text-secondary); font-weight: 600; }
+    .expense { align-self: center; }
+    #kpiCost { font-size: clamp(34px,3.6vw,52px); font-weight: 650; letter-spacing: -.05em; line-height: 1.3; margin: 5px 0; }
+    #costDate { color: var(--accent); font-weight: 500; }
+    .budget-row, .month-row { margin-top: 14px; }
+    .provider { gap: 6px; font-size: 13px; font-weight: 600; }
+    .provider::before { content: ""; width: 9px; height: 9px; background: var(--provider); border-radius: 3px; }
+    [data-provider="antigravity"], .badge-agy { --provider: var(--agy); }
+    [data-provider="claude"], .badge-claude { --provider: var(--claude); }
+    .budget-line { font-size: 13px; gap: 4px; }
+    .budget-line small { font-size: inherit; color: var(--text-muted); }
+    .budget-bar { margin: 10px 0 6px; background: #303744; height: 7px; border-radius: 7px; overflow: hidden; }
+    .budget-fill { height: 100%; border-radius: inherit; background: var(--provider); }
+    .pace-line { margin-top: 4px; gap: 3px; }
+    .pace { color: var(--ok); font-weight: 600; }
+    .over, #budgetError { color: var(--danger); }
+    .metrics { display: grid; grid-template-columns: .85fr 1.2fr 1.2fr; padding: 14px 0; border-top: 1px solid var(--line); background: #10141b80; border-radius: 0 0 14px 14px; }
+    .metrics > div { padding: 0 var(--pad); }
+    dd { display: flex; align-items: baseline; gap: 4px 12px; flex-wrap: wrap; font-size: 21px; font-weight: 600; }
+    .metric-note { font-weight: 400; }
+    .section-head { gap: 8px 14px; }
+    #kpiPeriodUsd { color: var(--text); font-weight: 600; }
+    .legend { gap: 16px; color: var(--text-secondary); }
+    .legend .provider { font-weight: 400; }
+    .plot { display: flex; margin-top: 12px; gap: 10px; }
+    .scale {
       display: flex;
-      flex-wrap: wrap;
-      align-items: center;
+      flex-direction: column;
       justify-content: space-between;
-      gap: 12px;
-      margin-bottom: 16px;
+      margin: 18px 0 17px;
+      text-align: right;
+      font-size: 11px;
+      color: var(--text-muted);
     }
-
-    .section-title {
-      font-size: 0.95rem;
-      font-weight: 600;
-      letter-spacing: -0.01em;
-    }
-
-    .legend {
-      display: flex;
-      align-items: center;
-      gap: 16px;
-      font-size: 0.8rem;
-      color: var(--text-secondary);
-    }
-
-    .legend-item {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-    }
-
-    .swatch {
-      width: 10px;
-      height: 10px;
-      border-radius: 3px;
-    }
-
     .chart-wrap {
+      flex: 1;
+      min-width: 0;
       display: grid;
       grid-auto-flow: column;
-      grid-auto-columns: minmax(22px, 1fr);
-      gap: 8px;
-      align-items: end;
-      height: 185px;
-      padding: 12px 4px 4px;
-      border-bottom: 1px solid var(--border);
+      grid-auto-columns: minmax(0,1fr);
+      gap: 4px;
+      position: relative;
+      height: 176px;
+      background: repeating-linear-gradient(to top, var(--line) 0 1px, transparent 1px 33.333%) 0 25px / 100% calc(100% - 50px) no-repeat;
     }
-
     .bar-col {
+      border: 0;
+      padding: 25px 0;
+      min-width: 0;
+      color: var(--text-muted);
       display: flex;
       flex-direction: column;
       align-items: center;
-      height: 100%;
       justify-content: flex-end;
+      background: transparent;
+      font-size: 12px;
+    }
+    .bar-col[aria-disabled="true"] { cursor: default; }
+    .bar-col:hover, .bar-col:focus-visible { background: #ffffff08; }
+    .bar-stack { display: flex; flex-direction: column-reverse; width: 68%; max-width: 38px; min-height: 3px; overflow: hidden; border-radius: 4px 4px 0 0; background: #485267; }
+    .bar-agy { background: var(--agy); }
+    .bar-claude { background: var(--claude); }
+    .bar-date { position: absolute; bottom: 0; white-space: nowrap; }
+    .chart-wrap:has(:nth-child(15)) .bar-col:last-child .bar-date { right: 0; }
+    .bar-col[aria-pressed="true"] { color: var(--text); font-weight: 600; }
+    .bar-col[aria-pressed="true"] .bar-stack { outline: 2px solid var(--text); outline-offset: 2px; }
+    .bar-val { display: none; position: absolute; top: 0; padding: 4px 9px; border-radius: 6px; z-index: 1; color: white; background: #343d50; white-space: nowrap; pointer-events: none; }
+    .bar-col:is(:hover, :focus-visible) .bar-val { display: block; }
+    .bar-col:nth-child(-n+3) .bar-val { left: 0; }
+    .bar-col:nth-last-child(-n+3) .bar-val { right: 0; }
+    .split-grid { display: grid; grid-template-columns: 1.1fr 1fr; gap: var(--gap); }
+    .table-wrap { overflow-x: auto; margin-top: 8px; }
+    table { border-collapse: collapse; width: 100%; font-size: 13px; }
+    th, td { padding: 10px 6px; text-align: left; }
+    th { font-size: 12px; color: var(--text-muted); font-weight: 500; }
+    td { border-top: 1px solid var(--line); }
+    td:first-child, th:first-child { padding-left: 0; }
+    .model-name { overflow-wrap: anywhere; }
+    .num { text-align: right; }
+    td:last-child { font-weight: 600; }
+    .badge { color: var(--provider); background: color-mix(in srgb, var(--provider) 10%, transparent); font-size: 11px; padding: 3px 6px; font-weight: 600; border-radius: 5px; }
+    .footnote { padding: var(--gap) 0; }
+    .budget-dialog { margin: auto; background: var(--surface); padding: 24px; border: 1px solid #434d60; border-radius: 14px; width: min(390px,95vw); }
+    .budget-dialog::backdrop { background: #02050acf; }
+    #budgetForm { display: grid; gap: 16px; }
+    #budgetForm input { width: 128px; text-align: right; background: var(--bg-base); }
+    #budgetForm input[type="checkbox"] {
+      appearance: none;
       cursor: pointer;
-      position: relative;
+      margin: 0;
+      width: 40px;
+      height: 22px;
+      padding: 3px;
+      background: #5f6b7d;
+      border: 0;
+      border-radius: 12px;
     }
-
-    .bar-col:hover .bar-stack { opacity: 0.88; }
-    .bar-col.selected .bar-date { color: var(--text-primary); font-weight: 700; }
-    .bar-col.selected .bar-stack { outline: 1px solid var(--text-primary); outline-offset: 2px; }
-
-    .bar-stack {
-      width: 100%;
-      max-width: 34px;
-      display: flex;
-      flex-direction: column-reverse;
-      border-radius: 4px 4px 0 0;
-      overflow: hidden;
-      min-height: 2px;
-      background: rgba(255, 255, 255, 0.04);
+    #autostart::before { content: ""; display: block; width: 16px; height: 16px; background: white; border-radius: 50%; }
+    #budgetForm #autostart:checked { background: var(--accent); }
+    #autostart:checked::before { transform: translateX(18px); background: var(--bg-base); }
+    @media (forced-colors: active) {
+      #budgetForm input[type="checkbox"] { appearance: auto; }
     }
-
-    .bar-agy { background: var(--agy); width: 100%; }
-    .bar-claude { background: var(--claude); width: 100%; }
-
-    .bar-val {
-      font-size: 0.68rem;
-      font-family: var(--mono);
-      color: var(--text-secondary);
-      margin-bottom: 4px;
-      white-space: nowrap;
-    }
-
-    .bar-date {
-      font-size: 0.7rem;
-      font-family: var(--mono);
-      color: var(--text-muted);
-      margin-top: 6px;
-      white-space: nowrap;
-    }
-
-    /* Tables */
-    .split-grid {
-      display: grid;
-      grid-template-columns: 1.15fr 1fr;
-      gap: 16px;
-    }
-
-    @media (max-width: 980px) {
+    #budgetError:empty { display: none; }
+    .dialog-actions { justify-content: flex-end; }
+    .primary, .primary:hover:enabled { background: var(--accent); color: var(--bg-base); font-weight: 600; }
+    @media (max-width: 1100px) {
       .split-grid { grid-template-columns: 1fr; }
+      .overview { grid-template-columns: minmax(0,.55fr) minmax(0,1fr) minmax(0,1.15fr); }
+      .seg-btn { padding-inline: 8px; }
+      .budget-line, .provider { font-size: 12px; }
     }
-
-    table {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 0.83rem;
+    @media (max-width: 960px), (max-height: 680px) {
+      :root { --gap: 10px; --pad: 13px; }
+      body { padding: 12px 16px; }
+      .topbar { margin-bottom: 12px; }
+      .budget-row, .month-row { margin-top: 9px; }
+      .metrics { padding: 9px 0; }
+      dd { font-size: 18px; gap: 1px 8px; }
+      .chart-wrap { height: 139px; gap: 2px; }
+      .plot { margin-top: 5px; }
+      .legend { gap: 8px; }
     }
-
-    th {
-      text-align: left;
-      font-size: 0.72rem;
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
-      color: var(--text-muted);
-      padding: 8px 8px 10px;
-      border-bottom: 1px solid var(--border);
-      font-weight: 600;
-    }
-
-    th.num, td.num { text-align: right; font-family: var(--mono); }
-
-    td {
-      padding: 10px 8px;
-      border-bottom: 1px solid var(--border);
-      vertical-align: middle;
-    }
-
-    tr:last-child td { border-bottom: none; }
-
-    .badge {
-      display: inline-block;
-      font-size: 0.68rem;
-      font-family: var(--mono);
-      font-weight: 600;
-      padding: 2px 6px;
-      border-radius: 4px;
-      letter-spacing: 0.03em;
-    }
-
-    .badge-agy { background: var(--agy-soft); color: var(--agy); }
-    .badge-claude { background: var(--claude-soft); color: var(--claude); }
-
-    .model-name {
-      font-family: var(--mono);
-      font-size: 0.8rem;
-      color: var(--text-primary);
-    }
-
-    .empty-state {
-      padding: 28px 12px;
-      text-align: center;
-      color: var(--text-muted);
-      font-size: 0.85rem;
-    }
-
-    .footnote {
-      margin-top: 20px;
-      font-size: 0.76rem;
-      color: var(--text-muted);
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: space-between;
-      gap: 8px;
+    @media (max-width: 780px) {
+      .overview, .metrics { grid-template-columns: 1fr; gap: 12px; }
+      .overview > * + *, .metrics > * + * { border-left: 0; }
+      .chart-wrap { gap: 1px; }
+      .legend { display: none; }
     }
   </style>
-  <!-- Optional offline snapshot written by `usage_server.py --build-html` (git-ignored). -->
-  <script src="usage_snapshot.js"></script>
+  <script>
+    if (location.protocol === "file:") {
+      const snapshot = document.createElement("script");
+      snapshot.src = "usage_snapshot.js";
+      document.head.append(snapshot);
+    }
+  </script>
 </head>
 <body>
   <header class="topbar">
-    <div class="brand">
-      <h1>
-        <span class="live-dot" id="liveDot"></span>
-        AI Usage Telemetry
-      </h1>
-      <div class="meta-line" id="metaLine">Loading local transcripts...</div>
+    <div class="row">
+      <svg class="logo" viewBox="0 0 40 40" aria-hidden="true">
+        <rect x="1" y="1" width="38" height="38" rx="11" fill="#242942" stroke="#424d72"/>
+        <path d="M11 28V20M20 28V10M29 28V15" stroke="var(--accent)" stroke-width="5"/>
+      </svg>
+      <div>
+        <h1>AI Usage Telemetry</h1>
+        <div class="status" role="status">
+          <span id="liveDot" class="live-dot"></span>
+          <span id="metaLine">Loading usage…</span>
+          <button class="link" id="retryBtn" hidden>Retry</button>
+        </div>
+      </div>
     </div>
-
-    <div class="controls">
-      <div class="seg-group" id="sourceGroup">
-        <button class="seg-btn active" data-source="all">All</button>
-        <button class="seg-btn" data-source="antigravity">Antigravity</button>
-        <button class="seg-btn" data-source="claude">Claude</button>
-      </div>
-
-      <div class="seg-group" id="daysGroup">
-        <button class="seg-btn" data-days="7">7d</button>
-        <button class="seg-btn active" data-days="14">14d</button>
-        <button class="seg-btn" data-days="30">30d</button>
-      </div>
-
-      <select class="ctrl-select" id="autoRefresh" title="Auto-refresh interval">
+    <div class="seg-group" id="sourceGroup" role="group" aria-label="Provider">
+      <button class="seg-btn" data-source="all">All</button>
+      <button class="seg-btn" data-source="antigravity">Antigravity</button>
+      <button class="seg-btn" data-source="claude">Claude</button>
+    </div>
+    <div class="actions" id="liveControls">
+      <select id="autoRefresh" aria-label="Auto-refresh interval">
         <option value="0">Auto: Off</option>
         <option value="5000">Auto: 5s</option>
         <option value="15000">Auto: 15s</option>
-        <option value="30000">Auto: 30s</option>
+        <option value="30000" selected>Auto: 30s</option>
       </select>
-
-      <button class="refresh-btn" id="refreshBtn" type="button">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M21 12a9 9 0 1 1-2.64-6.36" />
-          <polyline points="21 3 21 9 15 9" />
-        </svg>
-        Refresh
+      <button class="icon-btn" id="refreshBtn" title="Refresh" aria-label="Refresh">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 9M21 3v6h-6"/></svg>
+      </button>
+      <button class="row" id="editBudgetsBtn" aria-haspopup="dialog">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="7" r="2.5"/><circle cx="15" cy="17" r="2.5"/></svg>
+        Settings
       </button>
     </div>
   </header>
-
-  <div class="day-banner" id="dayBanner">
-    <span id="dayBannerText"></span>
-    <button type="button" id="resetTodayBtn">Back to Today</button>
-  </div>
-
-  <section class="kpi-grid">
-    <div class="card">
-      <div class="kpi-label" id="kpiCostLabel">Ref. Cost (Today)</div>
-      <div class="kpi-value" id="kpiCost">$0.00</div>
-      <div class="budget-bar"><div class="budget-fill" id="budgetFill"></div></div>
-      <div class="kpi-sub">
-        <span id="kpiCostSplit">AGY $0.00 · Claude $0.00</span>
-        <span id="kpiBudgetPct">0%</span>
+  <dialog class="budget-dialog" id="budgetDialog" aria-labelledby="budgetDialogTitle">
+    <form id="budgetForm">
+      <h2 id="budgetDialogTitle">Settings</h2>
+      <p class="subtitle" id="budgetHint">Reference USD per day, per provider.</p>
+      <label class="section-head">Antigravity
+        <input type="number" id="budgetInputAntigravity" min="0.01" max="100000" step="0.01" required inputmode="decimal">
+      </label>
+      <label class="section-head">Claude
+        <input type="number" id="budgetInputClaude" min="0.01" max="100000" step="0.01" required inputmode="decimal">
+      </label>
+      <label class="section-head" id="autostartRow" hidden>Start with Windows
+        <input type="checkbox" role="switch" id="autostart">
+      </label>
+      <div class="dialog-error" id="budgetError" role="alert"></div>
+      <div class="row dialog-actions">
+        <button type="button" id="budgetCancelBtn">Cancel</button>
+        <button type="submit" class="primary" id="budgetSaveBtn">Save</button>
       </div>
-    </div>
+    </form>
+  </dialog>
 
-    <div class="card">
-      <div class="kpi-label">Calls &amp; Sessions</div>
-      <div class="kpi-value" id="kpiCalls">0</div>
-      <div class="kpi-sub">
-        <span id="kpiConvs">0 conversations</span>
-        <span id="kpiPeriodUsd">Period: $0.00</span>
+  <main>
+    <div class="section-head day-banner" id="dayBanner" hidden>
+      <span id="dayBannerText"></span>
+      <button id="resetTodayBtn">Back to today</button>
+    </div>
+    <section class="card summary" aria-label="Spend overview">
+      <div class="overview">
+        <div class="expense">
+          <h2 id="kpiCostLabel">Estimated cost</h2>
+          <div id="kpiCost">—</div>
+          <span id="costDate">—</span>
+        </div>
+        <section>
+          <h2>Daily budgets</h2>
+          <div class="budget-row" data-provider="antigravity">
+            <div class="budget-line">
+              <span class="provider">Antigravity</span>
+              <span id="budgetTextAntigravity">—</span>
+            </div>
+            <div class="budget-bar" role="progressbar" aria-label="Antigravity daily budget used" id="budgetBarAntigravity">
+              <div class="budget-fill" style="width:0" id="budgetFillAntigravity"></div>
+            </div>
+          </div>
+          <div class="budget-row" data-provider="claude">
+            <div class="budget-line">
+              <span class="provider">Claude</span>
+              <span id="budgetTextClaude">—</span>
+            </div>
+            <div class="budget-bar" role="progressbar" aria-label="Claude daily budget used" id="budgetBarClaude">
+              <div class="budget-fill" style="width:0" id="budgetFillClaude"></div>
+            </div>
+          </div>
+        </section>
+        <section>
+          <div class="section-head">
+            <h2 id="monthTitle">Monthly outlook</h2>
+            <span class="subtitle" id="monthDays"></span>
+          </div>
+          <div id="monthRows">—</div>
+        </section>
       </div>
-    </div>
-
-    <div class="card">
-      <div class="kpi-label">Input &amp; Cache Hit</div>
-      <div class="kpi-value" id="kpiInput">0</div>
-      <div class="kpi-sub">
-        <span id="kpiCacheRead">0 cached</span>
-        <span id="kpiCacheHit">0% hit</span>
-      </div>
-    </div>
-
-    <div class="card">
-      <div class="kpi-label">Output Tokens</div>
-      <div class="kpi-value" id="kpiOutput">0</div>
-      <div class="kpi-sub">
-        <span id="kpiThink">Thinking: —</span>
-        <span id="kpiCacheWrite"></span>
-      </div>
-    </div>
-  </section>
-
-  <section class="card chart-card">
-    <div class="section-head">
-      <div class="section-title" id="chartTitle">Daily Trend (click a day to inspect)</div>
-      <div class="legend">
-        <span class="legend-item"><span class="swatch" style="background: var(--agy)"></span>Antigravity</span>
-        <span class="legend-item"><span class="swatch" style="background: var(--claude)"></span>Claude</span>
-      </div>
-    </div>
-    <div class="chart-wrap" id="chartWrap"></div>
-  </section>
-
-  <section class="split-grid">
-    <div class="card">
+      <dl class="metrics">
+        <div><dt>Calls</dt><dd><span id="kpiCalls">—</span><span class="metric-note" id="kpiConvs"></span></dd></div>
+        <div><dt>Input tokens</dt><dd><span id="kpiInput">—</span><span class="metric-note" id="inputNote"></span></dd></div>
+        <div><dt>Output tokens</dt><dd><span id="kpiOutput">—</span><span class="metric-note" id="outputNote"></span></dd></div>
+      </dl>
+    </section>
+    <section class="card chart-card">
       <div class="section-head">
-        <div class="section-title">By Model (<span id="modelDateLabel">Today</span>)</div>
+        <div>
+          <h2>Daily spend</h2>
+          <p class="subtitle"><span id="kpiPeriodUsd">—</span> <span id="chartHint"></span></p>
+        </div>
+        <div class="legend">
+          <span class="provider" data-provider="antigravity">Antigravity</span>
+          <span class="provider" data-provider="claude">Claude</span>
+        </div>
+        <div class="seg-group" id="daysGroup" role="group" aria-label="Date range">
+          <button class="seg-btn" data-days="7">7d</button>
+          <button class="seg-btn" data-days="14">14d</button>
+          <button class="seg-btn" data-days="30">30d</button>
+        </div>
       </div>
-      <div id="modelsContainer"></div>
-    </div>
-
-    <div class="card">
-      <div class="section-head">
-        <div class="section-title">Top Sessions (<span id="convDateLabel">Today</span>)</div>
+      <div class="plot">
+        <div class="scale" id="scale" aria-hidden="true"></div>
+        <div class="chart-wrap" id="chartWrap" role="group" aria-label="Daily spend in USD"></div>
       </div>
-      <div id="convsContainer"></div>
+    </section>
+    <div id="emptyDay" class="empty-state section-head" hidden>
+      <p id="emptyMessage"></p>
+      <button id="showAllBtn">Show all providers</button>
     </div>
-  </section>
-
-  <footer class="footnote">
-    <span>Sources: ~/.gemini/antigravity/brain &amp; ~/.claude/projects (deduplicated by requestId)</span>
-    <span>Reference rates (in/out per 1M): Hydrogen $1.50/$7.50 · Neon $3/$15 · Flash $0.75/$3.75 · Opus 5.5 $4/$20 · Sonnet 5.5 $2/$10 · Haiku 5.5 $0.10/$0.50 · Fable 5.2 $8/$40 — see pricing.py</span>
-  </footer>
+    <section class="split-grid" id="details">
+      <div class="card">
+        <div class="section-head"><h2>By model</h2><span class="subtitle" id="modelDateLabel"></span></div>
+        <div class="table-wrap" id="modelsContainer">—</div>
+      </div>
+      <div class="card">
+        <div class="section-head"><h2>Top sessions</h2><span class="subtitle" id="convDateLabel"></span></div>
+        <div class="table-wrap" id="convsContainer">—</div>
+      </div>
+    </section>
+  </main>
+  <footer class="footnote">Estimated USD from local transcripts · Reference rates in pricing.py · Antigravity thinking tokens are estimated.</footer>
 
   <script>
+    const $ = id => document.getElementById(id);
+    const offline = location.protocol === "file:";
+    const PROVIDERS = [
+      { key: "antigravity", id: "Antigravity" },
+      { key: "claude", id: "Claude" },
+    ];
     const state = {
       source: "all",
       days: 14,
@@ -535,138 +389,221 @@
     // Model names and labels come from log files: never inject them as raw HTML.
     const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]);
 
+    function localDate(offset = 0) {
+      const date = new Date();
+      date.setDate(date.getDate() + offset);
+      return date.toLocaleDateString("sv-SE");
+    }
+
+    const labelDate = iso => new Date(iso + "T12:00:00").toLocaleDateString("en-US", {
+      month: "short", day: "numeric", year: "numeric"
+    });
+
+    function syncFilters() {
+      for (const btn of document.querySelectorAll(".seg-btn")) {
+        const pressed = btn.dataset.source ? state.source === btn.dataset.source : state.days === Number(btn.dataset.days);
+        btn.setAttribute("aria-pressed", String(pressed));
+      }
+    }
+
+    function showStatus(mode, text) {
+      $("liveDot").dataset.state = mode;
+      $("metaLine").textContent = text;
+      $("retryBtn").hidden = mode !== "error" || offline;
+    }
+
+    function renderSnapshot() {
+      const snap = window.__EMBEDDED_USAGE__;
+      if (!snap?.daily_trend) {
+        showStatus("error", "Offline snapshot unavailable · Run usage_server.py --build-html");
+        return;
+      }
+      const trend = snap.daily_trend.slice(-state.days);
+      render({
+        ...snap,
+        daily_trend: trend,
+        period_totals: { days: trend.length, est_usd: trend.reduce((sum, d) => sum + d.est_usd, 0) }
+      });
+      showStatus("offline", "Offline snapshot · " + snap.generated_at.slice(0, 16));
+    }
+
+    let lastUpdate = "";
+    let lastView = null;
+    let requestId = 0;
     async function loadUsage() {
-      const btn = document.getElementById("refreshBtn");
-      btn.classList.add("loading");
+      syncFilters();
+      if (offline) {
+        renderSnapshot();
+        return;
+      }
+      if (state.selectedDate && (state.selectedDate < localDate(1 - state.days) || state.selectedDate > localDate())) {
+        state.selectedDate = null;
+      }
+      const id = ++requestId;
+      const params = new URLSearchParams({ days: state.days, source: state.source });
+      if (state.selectedDate) params.set("date", state.selectedDate);
+      $("refreshBtn").classList.add("loading");
       try {
-        if (location.protocol === "file:" && window.__EMBEDDED_USAGE__) {
-          const snap = window.__EMBEDDED_USAGE__;
-          const slicedTrend = snap.daily_trend.slice(-state.days);
-          const viewData = {
-            ...snap,
-            daily_trend: slicedTrend,
-            period_totals: {
-              ...snap.period_totals,
-              days: slicedTrend.length,
-              est_usd: slicedTrend.reduce((a, r) => a + (r.est_usd || 0), 0),
-            },
-          };
-          render(viewData);
-          document.getElementById("metaLine").textContent =
-            `Snapshot ${snap.generated_at} · Viewing ${snap.target_date} · Period ${slicedTrend.length}d: ${fmtUsd(viewData.period_totals.est_usd)}`;
-          document.getElementById("liveDot").style.background = "var(--ok)";
-          return;
-        }
-
-        const apiBase = location.protocol === "file:" ? "http://127.0.0.1:8765" : "";
-        const params = new URLSearchParams({
-          days: String(state.days),
-          source: state.source,
-        });
-        if (state.selectedDate) params.set("date", state.selectedDate);
-
-        const res = await fetch(`${apiBase}/api/usage?${params.toString()}`, { cache: "no-store" });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = await res.json();
+        const response = await fetch("/api/usage?" + params, { cache: "no-store" });
+        if (!response.ok) throw new Error("HTTP " + response.status);
+        const data = await response.json();
+        // A previous range or source request may have finished after a newer one.
+        if (id !== requestId) return;
         render(data);
-        document.getElementById("liveDot").style.background = "var(--ok)";
-      } catch (err) {
-        if (window.__EMBEDDED_USAGE__) {
-          render(window.__EMBEDDED_USAGE__);
-        } else {
-          document.getElementById("metaLine").textContent = `Run start_dashboard.bat to refresh snapshot (${err.message})`;
-          document.getElementById("liveDot").style.background = "var(--warn)";
-        }
+        lastView = { days: state.days, source: state.source, selectedDate: state.selectedDate };
+        lastUpdate = data.generated_at.slice(11, 16);
+        showStatus("live", "Live · updated " + lastUpdate);
+      } catch (error) {
+        if (id !== requestId) return;
+        if (lastView) Object.assign(state, lastView);
+        syncFilters();
+        showStatus("error", "Disconnected" + (lastUpdate ? " · last update " + lastUpdate : "") + " ·");
       } finally {
-        btn.classList.remove("loading");
+        if (id === requestId) $("refreshBtn").classList.remove("loading");
+      }
+    }
+    window.loadUsage = loadUsage;
+
+    function renderBudgets(data) {
+      const warn = Math.max(0, ...(data.alert_thresholds || []).filter(t => t > 0 && t < 1));
+      for (const { key, id } of PROVIDERS) {
+        const spent = data.target_sources[key].est_usd;
+        const cap = data.budgets?.[key];
+        const bar = $("budgetBar" + id);
+        const text = $("budgetText" + id);
+        bar.hidden = !(cap > 0);
+        if (bar.hidden) {
+          text.textContent = fmtUsd(spent) + " spent";
+          continue;
+        }
+        const ratio = spent / cap;
+        const percent = Math.min(100, ratio * 100);
+        const fill = $("budgetFill" + id);
+        const color = ratio >= 1 ? "var(--danger)" : (warn > 0 && ratio >= warn) ? "var(--warn)" : "var(--provider)";
+        fill.style.width = percent + "%";
+        fill.style.background = color;
+        text.innerHTML = `${fmtUsd(spent)} <small>/ ${fmtUsd(cap)}</small> · <strong>${Math.floor(ratio * 100 + 1e-9)}%</strong>`;
+        text.querySelector("strong").style.color = color;
+        bar.setAttribute("aria-valuenow", String(percent));
+        bar.setAttribute("aria-valuetext", text.textContent);
+      }
+    }
+
+    function renderMonth(month, source) {
+      if (!month?.budgets || !month.spent || !month.projected) {
+        $("monthRows").textContent = "Monthly data unavailable for this report.";
+        $("monthDays").textContent = "";
+        return;
+      }
+      $("monthTitle").textContent = new Date(month.month + "-01T12:00:00")
+        .toLocaleDateString("en-US", { month: "long", year: "numeric" }) + " budget";
+      $("monthDays").textContent = `${month.days_elapsed} of ${month.days_in_month} days`;
+      $("monthRows").innerHTML = PROVIDERS.filter(p => source === "all" || source === p.key).map(({ key, id }) => {
+        const spent = month.spent[key];
+        const cap = month.budgets[key];
+        const forecast = month.projected[key];
+        const over = forecast > cap;
+        return `<div class="month-row" data-provider="${key}">
+          <div class="budget-line">
+            <span class="provider">${id}</span>
+            <span>${fmtUsd(spent)} <small>/ ${fmtUsd(cap)}</small></span>
+          </div>
+          <div class="pace-line">
+            <span>Projected ${fmtUsd(forecast)}</span>
+            <span class="pace ${over ? "over" : ""}">${over ? "Over pace" : "On pace"}</span>
+          </div>
+        </div>`;
+      }).join("");
+    }
+
+    function renderChart(data) {
+      const wrap = $("chartWrap");
+      const focusedDate = wrap.contains(document.activeElement) ? document.activeElement.dataset.date : null;
+      const trend = data.daily_trend;
+      const peak = Math.max(0, ...trend.map(row => row.est_usd));
+      const step = peak >= 3 ? Math.ceil(peak / 3) : Math.ceil(peak * 100 / 3) / 100;
+      $("scale").innerHTML = step ? [3, 2, 1, 0].map(n =>
+        `<span>$${(step * n).toFixed(step < 1 ? 2 : 0)}</span>`
+      ).join("") : "";
+      const total = data.period_totals;
+      $("kpiPeriodUsd").textContent = `${fmtUsd(total.est_usd)} over ${total.days} days`;
+      $("chartHint").textContent = !trend.some(row => row.calls) ? "· No activity in this period"
+        : offline ? "· Snapshot" : "· Select a day to inspect";
+      wrap.replaceChildren();
+      for (const [i, row] of trend.entries()) {
+        const col = document.createElement("button");
+        col.className = "bar-col";
+        col.dataset.date = row.date;
+        col.setAttribute("aria-pressed", String(row.date === data.target_date));
+        const details = `${row.date} · ${fmtUsd(row.est_usd)} · ${row.calls} calls · Antigravity ${fmtUsd(row.antigravity_usd)} · Claude ${fmtUsd(row.claude_usd)}`;
+        col.setAttribute("aria-label", details);
+        if (offline) {
+          col.setAttribute("aria-disabled", "true");
+        } else {
+          col.addEventListener("click", () => {
+            state.selectedDate = row.date === localDate() ? null : row.date;
+            loadUsage();
+          });
+        }
+        const stackHeight = step ? 100 * row.est_usd / (3 * step) : 0;
+        const agy = row.est_usd ? Math.min(100, 100 * row.antigravity_usd / row.est_usd) : 0;
+        const showDate = trend.length <= 14 || (trend.length - 1 - i) % 3 === 0;
+        col.innerHTML = `
+          <span class="bar-val">${esc(row.date.slice(5))} · ${fmtUsd(row.est_usd)}</span>
+          <span class="bar-stack" style="height:${stackHeight}%">
+            <span class="bar-agy" style="height:${agy}%"></span>
+            <span class="bar-claude" style="height:${row.est_usd ? 100 - agy : 0}%"></span>
+          </span>
+          <span class="bar-date">${showDate ? esc(row.date.slice(5)) : ""}</span>`;
+        wrap.append(col);
+      }
+      if (focusedDate) {
+        const match = [...wrap.children].find(col => col.dataset.date === focusedDate);
+        match?.focus({ preventScroll: true });
       }
     }
 
     function render(data) {
       const day = data.target_day;
-      const pt = data.period_totals;
-      const todayIso = new Date().toLocaleDateString("sv-SE");
-      const isToday = data.target_date === todayIso;
-
-      document.getElementById("metaLine").textContent =
-        `Updated ${data.generated_at} · Viewing ${data.target_date} · Period ${pt.days}d: ${fmtUsd(pt.est_usd)}`;
-
-      const banner = document.getElementById("dayBanner");
-      if (!isToday) {
-        banner.classList.add("visible");
-        document.getElementById("dayBannerText").textContent = `Inspecting historical day: ${data.target_date}`;
-      } else {
-        banner.classList.remove("visible");
+      const today = data.target_date === localDate();
+      const date = labelDate(data.target_date);
+      const source = data.source_filter || "all";
+      for (const element of document.querySelectorAll("[data-provider]")) {
+        element.hidden = source !== "all" && element.dataset.provider !== source;
       }
+      $("dayBanner").hidden = offline || today;
+      $("dayBannerText").textContent = "Viewing " + date + " · Compared with current budgets";
+      $("kpiCost").textContent = fmtUsd(day.est_usd);
+      $("costDate").textContent = today ? "Today · " + date : date;
+      $("modelDateLabel").textContent = $("convDateLabel").textContent = today ? "Today" : date;
+      renderBudgets(data);
+      renderMonth(data.month, source);
 
-      document.getElementById("kpiCostLabel").textContent = isToday ? "Ref. Cost (Today)" : `Ref. Cost (${data.target_date})`;
-      document.getElementById("modelDateLabel").textContent = isToday ? "Today" : data.target_date;
-      document.getElementById("convDateLabel").textContent = isToday ? "Today" : data.target_date;
+      $("kpiCalls").textContent = day.calls.toLocaleString("en-US");
+      $("kpiConvs").textContent = day.conversations + (day.conversations === 1 ? " session" : " sessions");
+      const cache = day.cache_read_tokens;
+      const hit = Math.round(100 * cache / (day.input_tokens + cache || 1));
+      $("kpiInput").textContent = fmtTok(day.input_tokens);
+      $("inputNote").textContent = `${fmtTok(cache)} cached · ${hit}% hit`;
+      $("kpiOutput").textContent = fmtTok(day.output_tokens);
+      $("outputNote").textContent = [
+        day.thinking_tokens && fmtTok(day.thinking_tokens) + " thinking",
+        day.cache_write_tokens && fmtTok(day.cache_write_tokens) + " cache writes"
+      ].filter(Boolean).join(" · ");
+      renderChart(data);
 
-      // KPI 1: Cost
-      const cost = day.est_usd || 0;
-      const budget = data.daily_budget_usd || 4.5;
-      const pct = Math.min(100, Math.round((cost / budget) * 100));
-      document.getElementById("kpiCost").textContent = fmtUsd(cost);
-      const fill = document.getElementById("budgetFill");
-      fill.style.width = `${pct}%`;
-      fill.style.background = cost >= budget ? "var(--danger)" : cost >= budget * 0.75 ? "var(--warn)" : "var(--ok)";
-      document.getElementById("kpiBudgetPct").textContent = `${Math.round((cost / budget) * 100)}% of $${budget.toFixed(2)}`;
-      document.getElementById("kpiCostSplit").textContent =
-        `AGY ${fmtUsd(data.target_sources.antigravity.est_usd)} · Claude ${fmtUsd(data.target_sources.claude.est_usd)}`;
-
-      // KPI 2: Calls & Convs
-      document.getElementById("kpiCalls").textContent = String(day.calls || 0);
-      document.getElementById("kpiConvs").textContent = `${day.conversations || 0} sessions`;
-      document.getElementById("kpiPeriodUsd").textContent = `${pt.days}d total: ${fmtUsd(pt.est_usd)}`;
-
-      // KPI 3: Input & Cache
-      const inTok = day.input_tokens || 0;
-      const crTok = day.cache_read_tokens || 0;
-      const cwTok = day.cache_write_tokens || 0;
-      const hitPct = (inTok + crTok) > 0 ? Math.round((crTok / (inTok + crTok)) * 100) : 0;
-      document.getElementById("kpiInput").textContent = fmtTok(inTok);
-      document.getElementById("kpiCacheRead").textContent = `${fmtTok(crTok)} read`;
-      document.getElementById("kpiCacheHit").textContent = `${hitPct}% hit`;
-
-      // KPI 4: Output
-      document.getElementById("kpiOutput").textContent = fmtTok(day.output_tokens || 0);
-      document.getElementById("kpiThink").textContent =
-        day.thinking_tokens > 0 ? `Think: ${fmtTok(day.thinking_tokens)} (AGY ≈ est.)` : "Thinking: included in out";
-      document.getElementById("kpiCacheWrite").textContent = cwTok > 0 ? `Write: ${fmtTok(cwTok)}` : "";
-
-      // Chart
-      const wrap = document.getElementById("chartWrap");
-      wrap.innerHTML = "";
-      const maxUsd = Math.max(1, ...data.daily_trend.map((d) => d.est_usd || 0));
-      for (const row of data.daily_trend) {
-        const col = document.createElement("div");
-        col.className = "bar-col" + (row.date === data.target_date ? " selected" : "");
-        col.title = `${row.date}\nTotal: ${fmtUsd(row.est_usd)} (${row.calls} calls)\nAGY: ${fmtUsd(row.antigravity_usd)} | Claude: ${fmtUsd(row.claude_usd)}`;
-        col.onclick = () => {
-          state.selectedDate = row.date === todayIso ? null : row.date;
-          loadUsage();
-        };
-
-        const totalPx = Math.round(((row.est_usd || 0) / maxUsd) * 130);
-        const agyPx = row.est_usd > 0 ? Math.round(((row.antigravity_usd || 0) / row.est_usd) * totalPx) : 0;
-        const claudePx = Math.max(0, totalPx - agyPx);
-
-        col.innerHTML = `
-          <div class="bar-val">${row.est_usd > 0 ? "$" + row.est_usd.toFixed(1) : ""}</div>
-          <div class="bar-stack" style="height:${Math.max(2, totalPx)}px">
-            <div class="bar-agy" style="height:${agyPx}px"></div>
-            <div class="bar-claude" style="height:${claudePx}px"></div>
-          </div>
-          <div class="bar-date">${row.date.slice(5)}</div>
-        `;
-        wrap.appendChild(col);
+      $("emptyDay").hidden = !!day.calls;
+      $("details").hidden = !day.calls;
+      if (!day.calls) {
+        const provider = PROVIDERS.find(p => p.key === source);
+        $("emptyMessage").textContent = `No ${provider ? provider.id + " " : ""}calls recorded for ${date}.`;
+        $("showAllBtn").hidden = offline || !provider;
+        return;
       }
-
       // Models Table
       const mc = document.getElementById("modelsContainer");
       if (!data.by_model.length) {
-        mc.innerHTML = `<div class="empty-state">No model calls recorded for ${data.target_date}.</div>`;
+        mc.innerHTML = `<div class="empty-state">No model calls recorded for ${esc(data.target_date)}.</div>`;
       } else {
         mc.innerHTML = `
           <table>
@@ -701,7 +638,7 @@
       // Conversations Table
       const cc = document.getElementById("convsContainer");
       if (!data.top_conversations.length) {
-        cc.innerHTML = `<div class="empty-state">No sessions recorded for ${data.target_date}.</div>`;
+        cc.innerHTML = `<div class="empty-state">No sessions recorded for ${esc(data.target_date)}.</div>`;
       } else {
         cc.innerHTML = `
           <table>
@@ -732,38 +669,136 @@
       }
     }
 
-    // Wire controls
-    document.querySelectorAll("#sourceGroup .seg-btn").forEach((btn) => {
+    document.querySelectorAll("#sourceGroup button").forEach(btn => {
       btn.addEventListener("click", () => {
-        document.querySelectorAll("#sourceGroup .seg-btn").forEach((b) => b.classList.remove("active"));
-        btn.classList.add("active");
         state.source = btn.dataset.source;
         loadUsage();
       });
     });
-
-    document.querySelectorAll("#daysGroup .seg-btn").forEach((btn) => {
+    $("showAllBtn").addEventListener("click", () => {
+      state.source = "all";
+      loadUsage();
+    });
+    document.querySelectorAll("#daysGroup button").forEach(btn => {
       btn.addEventListener("click", () => {
-        document.querySelectorAll("#daysGroup .seg-btn").forEach((b) => b.classList.remove("active"));
-        btn.classList.add("active");
         state.days = Number(btn.dataset.days);
         loadUsage();
       });
     });
-
-    document.getElementById("autoRefresh").addEventListener("change", (e) => {
-      if (state.timerId) clearInterval(state.timerId);
-      const ms = Number(e.target.value);
-      state.timerId = ms > 0 ? setInterval(loadUsage, ms) : null;
-    });
-
-    document.getElementById("refreshBtn").addEventListener("click", loadUsage);
-    document.getElementById("resetTodayBtn").addEventListener("click", () => {
+    $("resetTodayBtn").addEventListener("click", () => {
       state.selectedDate = null;
       loadUsage();
     });
 
-    loadUsage();
+    const interval = $("autoRefresh");
+    function setTimer() {
+      clearInterval(state.timerId);
+      const ms = Number(interval.value);
+      if (ms && !document.hidden) {
+        state.timerId = setInterval(() => {
+          if (!$("refreshBtn").classList.contains("loading")) loadUsage();
+        }, ms);
+      }
+    }
+
+    const dialog = $("budgetDialog");
+    const errorBox = $("budgetError");
+    const saveBtn = $("budgetSaveBtn");
+    const startup = $("autostart");
+    const inputs = PROVIDERS.map(({ id }) => $("budgetInput" + id));
+    let saving = false;
+    let settingsRequest = 0;
+    function setFormDisabled(disabled) {
+      for (const field of [...inputs, startup, saveBtn]) field.disabled = disabled;
+    }
+
+    $("editBudgetsBtn").addEventListener("click", async () => {
+      const request = ++settingsRequest;
+      $("budgetForm").reset();
+      $("autostartRow").hidden = true;
+      errorBox.textContent = "";
+      $("budgetHint").textContent = "Loading settings…";
+      setFormDisabled(true);
+      dialog.showModal();
+      try {
+        const res = await fetch("/api/settings", { cache: "no-store" });
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        const settings = await res.json();
+        if (!dialog.open || request !== settingsRequest) return;
+        PROVIDERS.forEach(({ key }, i) => {
+          inputs[i].value = Number(settings.budgets[key]).toFixed(2);
+        });
+        $("autostartRow").hidden = offline || settings.autostart_available === false || typeof settings.autostart !== "boolean";
+        startup.checked = !!settings.autostart;
+        const marks = (settings.alert_thresholds || []).map(t => Math.round(t * 100) + "%").join(" and ");
+        $("budgetHint").textContent = "Daily budgets in USD." + (marks ? " Tray alerts at " + marks + "." : "");
+        setFormDisabled(false);
+        inputs[0].focus();
+      } catch (err) {
+        if (request !== settingsRequest) return;
+        $("budgetHint").textContent = "";
+        errorBox.textContent = "Could not load settings: " + err.message;
+      }
+    });
+
+    $("budgetCancelBtn").addEventListener("click", () => dialog.close());
+    dialog.addEventListener("cancel", event => {
+      if (saving) event.preventDefault();
+    });
+    $("budgetForm").addEventListener("submit", async event => {
+      event.preventDefault();
+      if (saveBtn.disabled || offline) return;
+      const changes = { budgets: {} };
+      PROVIDERS.forEach(({ key }, i) => {
+        changes.budgets[key] = inputs[i].valueAsNumber;
+      });
+      if (!$("autostartRow").hidden) changes.autostart = startup.checked;
+      saving = true;
+      setFormDisabled(true);
+      $("budgetCancelBtn").disabled = true;
+      errorBox.textContent = "";
+      try {
+        const res = await fetch("/api/settings", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(changes)
+        });
+        const result = await res.json();
+        if (!res.ok) throw new Error(result.error || "HTTP " + res.status);
+        dialog.close();
+        loadUsage();
+      } catch (err) {
+        errorBox.textContent = "Could not save: " + err.message;
+      } finally {
+        saving = false;
+        $("budgetCancelBtn").disabled = false;
+        setFormDisabled(false);
+      }
+    });
+
+    if (offline) {
+      $("liveControls").hidden = $("sourceGroup").hidden = true;
+      syncFilters();
+      window.addEventListener("load", loadUsage, { once: true });
+    } else {
+      const preferenceKey = "aiUsage.autoRefresh";
+      try {
+        const saved = localStorage.getItem(preferenceKey);
+        if ([...interval.options].some(option => option.value === saved)) interval.value = saved;
+      } catch { /* Storage can be unavailable in a restricted WebView. */ }
+      interval.addEventListener("change", () => {
+        try { localStorage.setItem(preferenceKey, interval.value); } catch { /* Use this session only. */ }
+        setTimer();
+      });
+      $("refreshBtn").addEventListener("click", loadUsage);
+      $("retryBtn").addEventListener("click", loadUsage);
+      document.addEventListener("visibilitychange", () => {
+        setTimer();
+        if (!document.hidden) loadUsage();
+      });
+      setTimer();
+      loadUsage();
+    }
   </script>
 </body>
 </html>

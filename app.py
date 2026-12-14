@@ -3,10 +3,11 @@
 
 - Opening the app launches both the native WebView2 window and the tray icon.
 - `--tray` (or tray.py) starts with the window hidden: only the tray icon shows.
-- Hovering the tray icon shows today's AGY / Claude totals; it refreshes every 5s.
-- A notification fires once per day when today's total crosses each budget threshold.
+- The tray icon carries a colored badge with the worst budget state (ok / warn / over),
+  grey while loading or when the last refresh failed. Hover it for today's totals.
+- A notification fires once per day per provider when spend crosses each threshold.
 - Clicking X hides the window to the tray; clicking the tray icon (or launching
-  AI Usage again) restores it. 'Salir' in the tray shuts everything down cleanly.
+  AI Usage again) restores it. 'Quit' in the tray shuts everything down cleanly.
 """
 
 from __future__ import annotations
@@ -15,19 +16,27 @@ import argparse
 import sys
 import threading
 import urllib.request
+from datetime import datetime
 from pathlib import Path
 
 import pystray
 import webview
-from PIL import Image
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
+import autostart  # noqa: E402
+import tray_icon  # noqa: E402
 import usage_server  # noqa: E402
-from pricing import BudgetAlerts, load_settings  # noqa: E402
+from pricing import (  # noqa: E402
+    PROVIDER_NAMES,
+    PROVIDERS,
+    BudgetAlerts,
+    load_settings,
+    overall_status,
+    tray_tooltip,
+)
 
-ICON_PATH = HERE / "app_icon.ico"
 POLL_SECONDS = 5
 PORT = 8765
 
@@ -54,7 +63,14 @@ def main(start_hidden: bool = False) -> int:
     url = f"http://127.0.0.1:{port}/"
 
     stop_event = threading.Event()
-    state = {"agy": 0.0, "claude": 0.0, "quitting": False}
+    state = {
+        "spent": {p: 0.0 for p in PROVIDERS},
+        "budgets": load_settings()["budgets"],
+        "updated_at": "",  # HH:MM of the last successful read
+        "status": "stale",
+        "autostart": autostart.is_enabled(),
+        "quitting": False,
+    }
     alerts = BudgetAlerts()
 
     window = webview.create_window(
@@ -71,6 +87,8 @@ def main(start_hidden: bool = False) -> int:
         try:
             window.show()
             window.restore()
+            # The page may have been hidden for hours: refresh it right away.
+            window.evaluate_js("window.loadUsage && window.loadUsage()")
         except Exception:
             pass
 
@@ -84,13 +102,11 @@ def main(start_hidden: bool = False) -> int:
 
     window.events.closing += on_closing
 
-    icon_img = Image.open(ICON_PATH)
-
     def quit_all(_icon=None, _item=None) -> None:
         state["quitting"] = True
         stop_event.set()
         try:
-            tray_icon.stop()
+            tray_icon_obj.stop()
         except Exception:
             pass
         try:
@@ -98,43 +114,74 @@ def main(start_hidden: bool = False) -> int:
         except Exception:
             pass
 
-    tray_icon = pystray.Icon(
+    def toggle_autostart(_icon=None, _item=None) -> None:
+        try:
+            state["autostart"] = autostart.set_enabled(not state["autostart"])
+        except OSError as exc:
+            tray_icon_obj.notify(f"Could not change autostart: {exc}", "AI Usage")
+        tray_icon_obj.update_menu()
+
+    def provider_line(p: str) -> str:
+        return f"{PROVIDER_NAMES[p]} today: ${state['spent'][p]:.2f} / ${state['budgets'][p]:.2f}"
+
+    tray_icon_obj = pystray.Icon(
         "AIUsageTelemetry",
-        icon_img,
-        "AI Usage — loading...",
+        tray_icon.icon_for("stale"),
+        "AI Usage · reading logs…",
         menu=pystray.Menu(
-            pystray.MenuItem(lambda _: f"AGY hoy:    ${state['agy']:.2f}", None, enabled=False),
-            pystray.MenuItem(lambda _: f"Claude hoy: ${state['claude']:.2f}", None, enabled=False),
+            pystray.MenuItem(lambda _: provider_line("antigravity"), None, enabled=False),
+            pystray.MenuItem(lambda _: provider_line("claude"), None, enabled=False),
             pystray.Menu.SEPARATOR,
-            pystray.MenuItem("Abrir Dashboard", show_window, default=True),
-            pystray.MenuItem("Actualizar ahora", lambda _i, _m: threading.Thread(target=poll_once, daemon=True).start()),
-            pystray.MenuItem("Salir", quit_all),
+            pystray.MenuItem("Open dashboard", show_window, default=True),
+            pystray.MenuItem("Refresh now", lambda _i, _m: threading.Thread(target=poll_once, daemon=True).start()),
+            pystray.MenuItem(
+                "Start with Windows",
+                toggle_autostart,
+                checked=lambda _: state["autostart"],
+                visible=autostart.available(),
+            ),
+            pystray.Menu.SEPARATOR,
+            pystray.MenuItem("Quit", quit_all),
         ),
     )
+
+    def set_status(status: str) -> None:
+        if status != state["status"]:
+            state["status"] = status
+            tray_icon_obj.icon = tray_icon.icon_for(status)
 
     def poll_once() -> None:
         try:
             data = usage_server.build_usage_payload(days=1, source_filter="all")
-            ts = data["target_sources"]
-            state["agy"] = float(ts["antigravity"]["est_usd"] or 0.0)
-            state["claude"] = float(ts["claude"]["est_usd"] or 0.0)
-            total = state["agy"] + state["claude"]
-            budget = float(data["daily_budget_usd"])
-            tray_icon.title = (
-                f"AGY: ${state['agy']:.2f} | Claude: ${state['claude']:.2f}\n"
-                f"Total: ${total:.2f} / ${budget:.2f} ({total / budget:.0%})"
-            )
-            tray_icon.update_menu()
+        except Exception:
+            # Keep the last good numbers visible, flagged as stale.
+            tray_icon_obj.title = tray_tooltip(state["spent"], state["budgets"], state["updated_at"], stale=True)
+            set_status("stale")
+            return
 
-            thresholds = load_settings()["alert_thresholds"]
-            for t in alerts.crossed(total, budget, thresholds):
-                msg = "Superaste el presupuesto diario" if t >= 1.0 else f"Llegaste al {t:.0%} del presupuesto diario"
+        ts = data["target_sources"]
+        spent = {p: float(ts[p]["est_usd"] or 0.0) for p in PROVIDERS}
+        budgets = data["budgets"]
+        thresholds = data["alert_thresholds"]
+        state.update(spent=spent, budgets=budgets, updated_at=datetime.now().strftime("%H:%M"))
+        # Pick up a toggle made from the dashboard.
+        state["autostart"] = autostart.is_enabled()
+
+        tray_icon_obj.title = tray_tooltip(spent, budgets, state["updated_at"])
+        set_status(overall_status(spent, budgets, thresholds))
+        tray_icon_obj.update_menu()
+
+        for provider in PROVIDERS:
+            for t in alerts.crossed(provider, spent[provider], budgets[provider], thresholds):
+                name = PROVIDER_NAMES[provider]
+                msg = (
+                    f"{name} is over its daily budget" if t >= 1.0
+                    else f"{name} reached {t:.0%} of its daily budget"
+                )
                 try:
-                    tray_icon.notify(f"{msg}: ${total:.2f} de ${budget:.2f}", "AI Usage")
+                    tray_icon_obj.notify(f"{msg}: ${spent[provider]:.2f} of ${budgets[provider]:.2f}", "AI Usage")
                 except Exception:
                     pass
-        except Exception as exc:
-            tray_icon.title = f"AI Usage (error: {str(exc)[:40]})"
 
     def poll_loop() -> None:
         while not stop_event.is_set():
@@ -143,7 +190,7 @@ def main(start_hidden: bool = False) -> int:
 
     threading.Thread(target=server.serve_forever, daemon=True).start()
     threading.Thread(target=poll_loop, daemon=True).start()
-    threading.Thread(target=tray_icon.run, daemon=True).start()
+    threading.Thread(target=tray_icon_obj.run, daemon=True).start()
 
     try:
         webview.start()
@@ -151,7 +198,7 @@ def main(start_hidden: bool = False) -> int:
         state["quitting"] = True
         stop_event.set()
         try:
-            tray_icon.stop()
+            tray_icon_obj.stop()
         except Exception:
             pass
         server.shutdown()

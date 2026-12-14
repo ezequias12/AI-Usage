@@ -1,4 +1,4 @@
 {
-  "daily_budget_usd": 4.50,
+  "budgets": {"antigravity": 4.50, "claude": 4.50},
   "alert_thresholds": [0.8, 1.0]
 }

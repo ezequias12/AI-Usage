@@ -11,6 +11,7 @@ Zero external dependencies (Python 3 stdlib only).
 from __future__ import annotations
 
 import argparse
+import calendar
 import glob
 import json
 import os
@@ -28,7 +29,8 @@ from typing import Any
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-from pricing import estimate_usd, load_settings  # noqa: E402
+import autostart  # noqa: E402
+from pricing import PROVIDERS, estimate_usd, load_settings, save_budgets  # noqa: E402
 
 DASHBOARD_HTML = HERE / "dashboard.html"
 SCAN_CACHE_FILE = HERE / ".scan_cache.json"
@@ -363,6 +365,42 @@ def collect_events(
     return events
 
 
+def month_summary(
+    events: list[dict[str, Any]],
+    target_day: date,
+    today: date,
+    daily_budgets: dict[str, float],
+) -> dict[str, Any]:
+    """Month-to-date spend, monthly budget (daily x days in month) and a linear projection."""
+    first = target_day.replace(day=1)
+    days_in_month = calendar.monthrange(first.year, first.month)[1]
+    if (first.year, first.month) == (today.year, today.month):
+        days_elapsed = today.day
+    elif first < today:
+        days_elapsed = days_in_month
+    else:
+        days_elapsed = 0
+    prefix = first.isoformat()[:7]
+
+    spent = {p: 0.0 for p in PROVIDERS}
+    for ev in events:
+        if ev["day"].startswith(prefix):
+            spent[ev["source"]] += ev["usd"]
+    budgets = {p: daily_budgets[p] * days_in_month for p in PROVIDERS}
+    projected = {p: (spent[p] / days_elapsed * days_in_month) if days_elapsed else 0.0 for p in PROVIDERS}
+    for d in (spent, budgets, projected):
+        d["total"] = sum(d[p] for p in PROVIDERS)
+    rnd = lambda d: {k: round(v, 2) for k, v in d.items()}  # noqa: E731
+    return {
+        "month": prefix,
+        "days_elapsed": days_elapsed,
+        "days_in_month": days_in_month,
+        "spent": rnd(spent),
+        "budgets": rnd(budgets),
+        "projected": rnd(projected),
+    }
+
+
 def build_usage_payload(
     days: int = 14,
     source_filter: str = "all",
@@ -385,12 +423,16 @@ def build_usage_payload(
     if target_day < start_day:
         start_day = target_day
 
+    # Also scan the whole calendar month of the target day, for the monthly panel.
+    month_first = target_day.replace(day=1)
+    scan_start = min(start_day, month_first)
     cutoff_epoch = (
-        datetime.combine(start_day, datetime.min.time(), tzinfo=now_local.tzinfo)
+        datetime.combine(scan_start, datetime.min.time(), tzinfo=now_local.tzinfo)
         - timedelta(days=1)
     ).timestamp()
 
-    all_events = collect_events(source_filter, start_day, end_day, cutoff_epoch)
+    all_events = collect_events(source_filter, scan_start, end_day, cutoff_epoch)
+    start_iso, end_iso = start_day.isoformat(), end_day.isoformat()
 
     def empty_bucket() -> dict[str, Any]:
         return {
@@ -429,6 +471,8 @@ def build_usage_payload(
     for ev in all_events:
         d = ev["day"]
         src = ev["source"]
+        if not start_iso <= d <= end_iso:
+            continue  # month-only event, counted by month_summary()
         for bucket in (by_day_all[d], by_day_src[d][src], source_totals_period[src]):
             add(bucket, ev)
             bucket["convs"].add(ev["conv_id"])
@@ -506,11 +550,15 @@ def build_usage_payload(
         "claude": serialize_bucket(source_totals_period["claude"]),
     }
 
+    settings = load_settings()
     return {
         "generated_at": now_local.strftime("%Y-%m-%d %H:%M:%S"),
         "target_date": target_iso,
         "source_filter": source_filter,
-        "daily_budget_usd": load_settings()["daily_budget_usd"],
+        "daily_budget_usd": settings["daily_budget_usd"],
+        "budgets": settings["budgets"],
+        "alert_thresholds": settings["alert_thresholds"],
+        "month": month_summary(all_events, target_day, now_local.date(), settings["budgets"]),
         "target_day": target_row,
         "target_sources": {
             "antigravity": serialize_bucket(source_totals_target["antigravity"]),
@@ -579,6 +627,10 @@ class UsageHandler(BaseHTTPRequestHandler):
             self._send(HTTPStatus.OK, "text/html; charset=utf-8", DASHBOARD_HTML.read_bytes())
             return
 
+        if parsed.path == "/api/settings":
+            self._send_json(HTTPStatus.OK, settings_view())
+            return
+
         if parsed.path == "/api/usage":
             qs = urllib.parse.parse_qs(parsed.query)
             try:
@@ -601,17 +653,63 @@ class UsageHandler(BaseHTTPRequestHandler):
 
         self._send(HTTPStatus.NOT_FOUND, "text/plain", b"Not Found")
 
+    def _handle_save_settings(self) -> None:
+        try:
+            body = _read_json_body(self)
+            if not isinstance(body, dict) or not ({"budgets", "autostart"} & body.keys()):
+                raise ValueError('expected {"budgets": {...}} and/or {"autostart": true|false}')
+            if "autostart" in body and not isinstance(body["autostart"], bool):
+                raise ValueError("autostart must be true or false")
+            if "budgets" in body:
+                save_budgets(body["budgets"])
+            if "autostart" in body:
+                autostart.set_enabled(body["autostart"])
+            settings = settings_view()
+        except ValueError as exc:  # includes json.JSONDecodeError
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+            return
+        except OSError as exc:
+            self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": f"could not save config: {exc}"})
+            return
+        self._send_json(HTTPStatus.OK, settings)
+
     def do_POST(self) -> None:
         if not self._is_trusted():
             self._send(HTTPStatus.FORBIDDEN, "text/plain", b"Forbidden")
             return
-        if urllib.parse.urlparse(self.path).path == "/api/show":
+        path = urllib.parse.urlparse(self.path).path
+        if path == "/api/settings":
+            self._handle_save_settings()
+            return
+        if path == "/api/show":
             cb = getattr(self.server, "on_show", None)
             if callable(cb):
                 cb()
             self._send_json(HTTPStatus.OK, {"ok": True})
             return
         self._send(HTTPStatus.NOT_FOUND, "text/plain", b"Not Found")
+
+
+def settings_view() -> dict[str, Any]:
+    return {
+        **load_settings(),
+        "autostart": autostart.is_enabled(),
+        "autostart_available": autostart.available(),
+    }
+
+
+def _read_json_body(handler: BaseHTTPRequestHandler, max_bytes: int = 4096) -> Any:
+    # Requiring application/json also blocks plain HTML form posts from other sites.
+    ctype = (handler.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+    if ctype != "application/json":
+        raise ValueError("Content-Type must be application/json")
+    try:
+        length = int(handler.headers.get("Content-Length") or 0)
+    except ValueError:
+        raise ValueError("invalid Content-Length")
+    if length <= 0 or length > max_bytes:
+        raise ValueError(f"body must be 1..{max_bytes} bytes")
+    return json.loads(handler.rfile.read(length).decode("utf-8"))
 
 
 def build_static_html(open_browser: bool = True) -> None:
