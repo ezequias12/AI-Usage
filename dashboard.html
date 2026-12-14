@@ -1,0 +1,769 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI Usage Telemetry — Antigravity &amp; Claude</title>
+  <style>
+    :root {
+      --bg-base: #0b0d12;
+      --bg-surface: #12151e;
+      --bg-elevated: #181c28;
+      --border: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.16);
+      --text-primary: #f1f5f9;
+      --text-secondary: #94a3b8;
+      --text-muted: #64748b;
+      --agy: #2dd4bf;
+      --agy-soft: rgba(45, 212, 191, 0.12);
+      --claude: #f59e0b;
+      --claude-soft: rgba(245, 158, 11, 0.12);
+      --ok: #34d399;
+      --warn: #fbbf24;
+      --danger: #f87171;
+      --mono: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
+      --sans: "Segoe UI", system-ui, -apple-system, sans-serif;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: var(--bg-base);
+      color: var(--text-primary);
+      font-family: var(--sans);
+      line-height: 1.5;
+      padding: 24px 28px 48px;
+      max-width: 1320px;
+      margin: 0 auto;
+    }
+
+    /* Header */
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding-bottom: 20px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 24px;
+    }
+
+    .brand {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .brand h1 {
+      font-size: 1.35rem;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .live-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--ok);
+      display: inline-block;
+    }
+
+    .meta-line {
+      font-size: 0.8rem;
+      color: var(--text-secondary);
+      font-family: var(--mono);
+    }
+
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .seg-group {
+      display: inline-flex;
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 3px;
+    }
+
+    .seg-btn {
+      background: transparent;
+      border: none;
+      color: var(--text-secondary);
+      font-size: 0.82rem;
+      font-weight: 500;
+      padding: 6px 12px;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: background 0.15s, color 0.15s;
+    }
+
+    .seg-btn:hover { color: var(--text-primary); }
+    .seg-btn.active {
+      background: var(--bg-elevated);
+      color: var(--text-primary);
+      box-shadow: inset 0 0 0 1px var(--border-strong);
+    }
+
+    select.ctrl-select {
+      background: var(--bg-surface);
+      color: var(--text-primary);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 7px 10px;
+      font-size: 0.82rem;
+      cursor: pointer;
+    }
+
+    .refresh-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      background: #e2e8f0;
+      color: #0b0d12;
+      border: none;
+      border-radius: 8px;
+      padding: 8px 14px;
+      font-size: 0.84rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: opacity 0.15s, transform 0.1s;
+    }
+
+    .refresh-btn:hover { opacity: 0.92; }
+    .refresh-btn:active { transform: scale(0.98); }
+    .refresh-btn.loading svg { animation: spin 0.7s linear infinite; }
+
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* Date banner when inspecting past day */
+    .day-banner {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
+      padding: 10px 14px;
+      margin-bottom: 18px;
+      font-size: 0.85rem;
+    }
+    .day-banner.visible { display: flex; }
+    .day-banner button {
+      background: var(--bg-elevated);
+      color: var(--text-primary);
+      border: 1px solid var(--border-strong);
+      border-radius: 6px;
+      padding: 4px 10px;
+      font-size: 0.8rem;
+      cursor: pointer;
+    }
+
+    /* KPI Strip */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 14px;
+      margin-bottom: 20px;
+    }
+
+    @media (max-width: 920px) {
+      .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 540px) {
+      .kpi-grid { grid-template-columns: 1fr; }
+    }
+
+    .card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px 18px;
+    }
+
+    .kpi-label {
+      font-size: 0.76rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-muted);
+      margin-bottom: 6px;
+    }
+
+    .kpi-value {
+      font-size: 1.75rem;
+      font-weight: 600;
+      font-family: var(--mono);
+      letter-spacing: -0.03em;
+      line-height: 1.15;
+    }
+
+    .kpi-sub {
+      margin-top: 8px;
+      font-size: 0.8rem;
+      color: var(--text-secondary);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .budget-bar {
+      height: 5px;
+      background: rgba(255, 255, 255, 0.07);
+      border-radius: 99px;
+      overflow: hidden;
+      margin-top: 10px;
+    }
+
+    .budget-fill {
+      height: 100%;
+      width: 0%;
+      transition: width 0.3s ease;
+    }
+
+    /* Chart Section */
+    .chart-card {
+      margin-bottom: 20px;
+    }
+
+    .section-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+
+    .section-title {
+      font-size: 0.95rem;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+
+    .legend {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      font-size: 0.8rem;
+      color: var(--text-secondary);
+    }
+
+    .legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .swatch {
+      width: 10px;
+      height: 10px;
+      border-radius: 3px;
+    }
+
+    .chart-wrap {
+      display: grid;
+      grid-auto-flow: column;
+      grid-auto-columns: minmax(22px, 1fr);
+      gap: 8px;
+      align-items: end;
+      height: 185px;
+      padding: 12px 4px 4px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .bar-col {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      height: 100%;
+      justify-content: flex-end;
+      cursor: pointer;
+      position: relative;
+    }
+
+    .bar-col:hover .bar-stack { opacity: 0.88; }
+    .bar-col.selected .bar-date { color: var(--text-primary); font-weight: 700; }
+    .bar-col.selected .bar-stack { outline: 1px solid var(--text-primary); outline-offset: 2px; }
+
+    .bar-stack {
+      width: 100%;
+      max-width: 34px;
+      display: flex;
+      flex-direction: column-reverse;
+      border-radius: 4px 4px 0 0;
+      overflow: hidden;
+      min-height: 2px;
+      background: rgba(255, 255, 255, 0.04);
+    }
+
+    .bar-agy { background: var(--agy); width: 100%; }
+    .bar-claude { background: var(--claude); width: 100%; }
+
+    .bar-val {
+      font-size: 0.68rem;
+      font-family: var(--mono);
+      color: var(--text-secondary);
+      margin-bottom: 4px;
+      white-space: nowrap;
+    }
+
+    .bar-date {
+      font-size: 0.7rem;
+      font-family: var(--mono);
+      color: var(--text-muted);
+      margin-top: 6px;
+      white-space: nowrap;
+    }
+
+    /* Tables */
+    .split-grid {
+      display: grid;
+      grid-template-columns: 1.15fr 1fr;
+      gap: 16px;
+    }
+
+    @media (max-width: 980px) {
+      .split-grid { grid-template-columns: 1fr; }
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.83rem;
+    }
+
+    th {
+      text-align: left;
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-muted);
+      padding: 8px 8px 10px;
+      border-bottom: 1px solid var(--border);
+      font-weight: 600;
+    }
+
+    th.num, td.num { text-align: right; font-family: var(--mono); }
+
+    td {
+      padding: 10px 8px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: middle;
+    }
+
+    tr:last-child td { border-bottom: none; }
+
+    .badge {
+      display: inline-block;
+      font-size: 0.68rem;
+      font-family: var(--mono);
+      font-weight: 600;
+      padding: 2px 6px;
+      border-radius: 4px;
+      letter-spacing: 0.03em;
+    }
+
+    .badge-agy { background: var(--agy-soft); color: var(--agy); }
+    .badge-claude { background: var(--claude-soft); color: var(--claude); }
+
+    .model-name {
+      font-family: var(--mono);
+      font-size: 0.8rem;
+      color: var(--text-primary);
+    }
+
+    .empty-state {
+      padding: 28px 12px;
+      text-align: center;
+      color: var(--text-muted);
+      font-size: 0.85rem;
+    }
+
+    .footnote {
+      margin-top: 20px;
+      font-size: 0.76rem;
+      color: var(--text-muted);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 8px;
+    }
+  </style>
+  <!-- Optional offline snapshot written by `usage_server.py --build-html` (git-ignored). -->
+  <script src="usage_snapshot.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <h1>
+        <span class="live-dot" id="liveDot"></span>
+        AI Usage Telemetry
+      </h1>
+      <div class="meta-line" id="metaLine">Loading local transcripts...</div>
+    </div>
+
+    <div class="controls">
+      <div class="seg-group" id="sourceGroup">
+        <button class="seg-btn active" data-source="all">All</button>
+        <button class="seg-btn" data-source="antigravity">Antigravity</button>
+        <button class="seg-btn" data-source="claude">Claude</button>
+      </div>
+
+      <div class="seg-group" id="daysGroup">
+        <button class="seg-btn" data-days="7">7d</button>
+        <button class="seg-btn active" data-days="14">14d</button>
+        <button class="seg-btn" data-days="30">30d</button>
+      </div>
+
+      <select class="ctrl-select" id="autoRefresh" title="Auto-refresh interval">
+        <option value="0">Auto: Off</option>
+        <option value="5000">Auto: 5s</option>
+        <option value="15000">Auto: 15s</option>
+        <option value="30000">Auto: 30s</option>
+      </select>
+
+      <button class="refresh-btn" id="refreshBtn" type="button">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+          <polyline points="21 3 21 9 15 9" />
+        </svg>
+        Refresh
+      </button>
+    </div>
+  </header>
+
+  <div class="day-banner" id="dayBanner">
+    <span id="dayBannerText"></span>
+    <button type="button" id="resetTodayBtn">Back to Today</button>
+  </div>
+
+  <section class="kpi-grid">
+    <div class="card">
+      <div class="kpi-label" id="kpiCostLabel">Ref. Cost (Today)</div>
+      <div class="kpi-value" id="kpiCost">$0.00</div>
+      <div class="budget-bar"><div class="budget-fill" id="budgetFill"></div></div>
+      <div class="kpi-sub">
+        <span id="kpiCostSplit">AGY $0.00 · Claude $0.00</span>
+        <span id="kpiBudgetPct">0%</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="kpi-label">Calls &amp; Sessions</div>
+      <div class="kpi-value" id="kpiCalls">0</div>
+      <div class="kpi-sub">
+        <span id="kpiConvs">0 conversations</span>
+        <span id="kpiPeriodUsd">Period: $0.00</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="kpi-label">Input &amp; Cache Hit</div>
+      <div class="kpi-value" id="kpiInput">0</div>
+      <div class="kpi-sub">
+        <span id="kpiCacheRead">0 cached</span>
+        <span id="kpiCacheHit">0% hit</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="kpi-label">Output Tokens</div>
+      <div class="kpi-value" id="kpiOutput">0</div>
+      <div class="kpi-sub">
+        <span id="kpiThink">Thinking: —</span>
+        <span id="kpiCacheWrite"></span>
+      </div>
+    </div>
+  </section>
+
+  <section class="card chart-card">
+    <div class="section-head">
+      <div class="section-title" id="chartTitle">Daily Trend (click a day to inspect)</div>
+      <div class="legend">
+        <span class="legend-item"><span class="swatch" style="background: var(--agy)"></span>Antigravity</span>
+        <span class="legend-item"><span class="swatch" style="background: var(--claude)"></span>Claude</span>
+      </div>
+    </div>
+    <div class="chart-wrap" id="chartWrap"></div>
+  </section>
+
+  <section class="split-grid">
+    <div class="card">
+      <div class="section-head">
+        <div class="section-title">By Model (<span id="modelDateLabel">Today</span>)</div>
+      </div>
+      <div id="modelsContainer"></div>
+    </div>
+
+    <div class="card">
+      <div class="section-head">
+        <div class="section-title">Top Sessions (<span id="convDateLabel">Today</span>)</div>
+      </div>
+      <div id="convsContainer"></div>
+    </div>
+  </section>
+
+  <footer class="footnote">
+    <span>Sources: ~/.gemini/antigravity/brain &amp; ~/.claude/projects (deduplicated by requestId)</span>
+    <span>Reference rates (in/out per 1M): Hydrogen $1.50/$7.50 · Neon $3/$15 · Flash $0.75/$3.75 · Opus 5.5 $4/$20 · Sonnet 5.5 $2/$10 · Haiku 5.5 $0.10/$0.50 · Fable 5.2 $8/$40 — see pricing.py</span>
+  </footer>
+
+  <script>
+    const state = {
+      source: "all",
+      days: 14,
+      selectedDate: null,
+      timerId: null,
+    };
+
+    const fmtTok = (n) => {
+      if (n >= 1_000_000) return (n / 1_000_000).toFixed(2) + "M";
+      if (n >= 1_000) return (n / 1_000).toFixed(1) + "K";
+      return String(n || 0);
+    };
+
+    const fmtUsd = (v) => "$" + Number(v || 0).toFixed(2);
+
+    // Model names and labels come from log files: never inject them as raw HTML.
+    const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]);
+
+    async function loadUsage() {
+      const btn = document.getElementById("refreshBtn");
+      btn.classList.add("loading");
+      try {
+        if (location.protocol === "file:" && window.__EMBEDDED_USAGE__) {
+          const snap = window.__EMBEDDED_USAGE__;
+          const slicedTrend = snap.daily_trend.slice(-state.days);
+          const viewData = {
+            ...snap,
+            daily_trend: slicedTrend,
+            period_totals: {
+              ...snap.period_totals,
+              days: slicedTrend.length,
+              est_usd: slicedTrend.reduce((a, r) => a + (r.est_usd || 0), 0),
+            },
+          };
+          render(viewData);
+          document.getElementById("metaLine").textContent =
+            `Snapshot ${snap.generated_at} · Viewing ${snap.target_date} · Period ${slicedTrend.length}d: ${fmtUsd(viewData.period_totals.est_usd)}`;
+          document.getElementById("liveDot").style.background = "var(--ok)";
+          return;
+        }
+
+        const apiBase = location.protocol === "file:" ? "http://127.0.0.1:8765" : "";
+        const params = new URLSearchParams({
+          days: String(state.days),
+          source: state.source,
+        });
+        if (state.selectedDate) params.set("date", state.selectedDate);
+
+        const res = await fetch(`${apiBase}/api/usage?${params.toString()}`, { cache: "no-store" });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        render(data);
+        document.getElementById("liveDot").style.background = "var(--ok)";
+      } catch (err) {
+        if (window.__EMBEDDED_USAGE__) {
+          render(window.__EMBEDDED_USAGE__);
+        } else {
+          document.getElementById("metaLine").textContent = `Run start_dashboard.bat to refresh snapshot (${err.message})`;
+          document.getElementById("liveDot").style.background = "var(--warn)";
+        }
+      } finally {
+        btn.classList.remove("loading");
+      }
+    }
+
+    function render(data) {
+      const day = data.target_day;
+      const pt = data.period_totals;
+      const todayIso = new Date().toLocaleDateString("sv-SE");
+      const isToday = data.target_date === todayIso;
+
+      document.getElementById("metaLine").textContent =
+        `Updated ${data.generated_at} · Viewing ${data.target_date} · Period ${pt.days}d: ${fmtUsd(pt.est_usd)}`;
+
+      const banner = document.getElementById("dayBanner");
+      if (!isToday) {
+        banner.classList.add("visible");
+        document.getElementById("dayBannerText").textContent = `Inspecting historical day: ${data.target_date}`;
+      } else {
+        banner.classList.remove("visible");
+      }
+
+      document.getElementById("kpiCostLabel").textContent = isToday ? "Ref. Cost (Today)" : `Ref. Cost (${data.target_date})`;
+      document.getElementById("modelDateLabel").textContent = isToday ? "Today" : data.target_date;
+      document.getElementById("convDateLabel").textContent = isToday ? "Today" : data.target_date;
+
+      // KPI 1: Cost
+      const cost = day.est_usd || 0;
+      const budget = data.daily_budget_usd || 4.5;
+      const pct = Math.min(100, Math.round((cost / budget) * 100));
+      document.getElementById("kpiCost").textContent = fmtUsd(cost);
+      const fill = document.getElementById("budgetFill");
+      fill.style.width = `${pct}%`;
+      fill.style.background = cost >= budget ? "var(--danger)" : cost >= budget * 0.75 ? "var(--warn)" : "var(--ok)";
+      document.getElementById("kpiBudgetPct").textContent = `${Math.round((cost / budget) * 100)}% of $${budget.toFixed(2)}`;
+      document.getElementById("kpiCostSplit").textContent =
+        `AGY ${fmtUsd(data.target_sources.antigravity.est_usd)} · Claude ${fmtUsd(data.target_sources.claude.est_usd)}`;
+
+      // KPI 2: Calls & Convs
+      document.getElementById("kpiCalls").textContent = String(day.calls || 0);
+      document.getElementById("kpiConvs").textContent = `${day.conversations || 0} sessions`;
+      document.getElementById("kpiPeriodUsd").textContent = `${pt.days}d total: ${fmtUsd(pt.est_usd)}`;
+
+      // KPI 3: Input & Cache
+      const inTok = day.input_tokens || 0;
+      const crTok = day.cache_read_tokens || 0;
+      const cwTok = day.cache_write_tokens || 0;
+      const hitPct = (inTok + crTok) > 0 ? Math.round((crTok / (inTok + crTok)) * 100) : 0;
+      document.getElementById("kpiInput").textContent = fmtTok(inTok);
+      document.getElementById("kpiCacheRead").textContent = `${fmtTok(crTok)} read`;
+      document.getElementById("kpiCacheHit").textContent = `${hitPct}% hit`;
+
+      // KPI 4: Output
+      document.getElementById("kpiOutput").textContent = fmtTok(day.output_tokens || 0);
+      document.getElementById("kpiThink").textContent =
+        day.thinking_tokens > 0 ? `Think: ${fmtTok(day.thinking_tokens)} (AGY ≈ est.)` : "Thinking: included in out";
+      document.getElementById("kpiCacheWrite").textContent = cwTok > 0 ? `Write: ${fmtTok(cwTok)}` : "";
+
+      // Chart
+      const wrap = document.getElementById("chartWrap");
+      wrap.innerHTML = "";
+      const maxUsd = Math.max(1, ...data.daily_trend.map((d) => d.est_usd || 0));
+      for (const row of data.daily_trend) {
+        const col = document.createElement("div");
+        col.className = "bar-col" + (row.date === data.target_date ? " selected" : "");
+        col.title = `${row.date}\nTotal: ${fmtUsd(row.est_usd)} (${row.calls} calls)\nAGY: ${fmtUsd(row.antigravity_usd)} | Claude: ${fmtUsd(row.claude_usd)}`;
+        col.onclick = () => {
+          state.selectedDate = row.date === todayIso ? null : row.date;
+          loadUsage();
+        };
+
+        const totalPx = Math.round(((row.est_usd || 0) / maxUsd) * 130);
+        const agyPx = row.est_usd > 0 ? Math.round(((row.antigravity_usd || 0) / row.est_usd) * totalPx) : 0;
+        const claudePx = Math.max(0, totalPx - agyPx);
+
+        col.innerHTML = `
+          <div class="bar-val">${row.est_usd > 0 ? "$" + row.est_usd.toFixed(1) : ""}</div>
+          <div class="bar-stack" style="height:${Math.max(2, totalPx)}px">
+            <div class="bar-agy" style="height:${agyPx}px"></div>
+            <div class="bar-claude" style="height:${claudePx}px"></div>
+          </div>
+          <div class="bar-date">${row.date.slice(5)}</div>
+        `;
+        wrap.appendChild(col);
+      }
+
+      // Models Table
+      const mc = document.getElementById("modelsContainer");
+      if (!data.by_model.length) {
+        mc.innerHTML = `<div class="empty-state">No model calls recorded for ${data.target_date}.</div>`;
+      } else {
+        mc.innerHTML = `
+          <table>
+            <thead>
+              <tr>
+                <th>Source</th>
+                <th>Model</th>
+                <th class="num">Calls</th>
+                <th class="num">In</th>
+                <th class="num">Cache</th>
+                <th class="num">Out</th>
+                <th class="num">USD</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${data.by_model.map((m) => `
+                <tr>
+                  <td><span class="badge ${m.source === "antigravity" ? "badge-agy" : "badge-claude"}">${m.source === "antigravity" ? "AGY" : "CLAUDE"}</span></td>
+                  <td class="model-name">${esc(m.model)}</td>
+                  <td class="num">${m.calls}</td>
+                  <td class="num">${fmtTok(m.input_tokens)}</td>
+                  <td class="num">${fmtTok(m.cache_read_tokens)}</td>
+                  <td class="num">${fmtTok(m.output_tokens)}</td>
+                  <td class="num">${fmtUsd(m.est_usd)}</td>
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        `;
+      }
+
+      // Conversations Table
+      const cc = document.getElementById("convsContainer");
+      if (!data.top_conversations.length) {
+        cc.innerHTML = `<div class="empty-state">No sessions recorded for ${data.target_date}.</div>`;
+      } else {
+        cc.innerHTML = `
+          <table>
+            <thead>
+              <tr>
+                <th>Source</th>
+                <th>Session</th>
+                <th>Last</th>
+                <th class="num">Calls</th>
+                <th class="num">In / Cache</th>
+                <th class="num">USD</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${data.top_conversations.map((c) => `
+                <tr>
+                  <td><span class="badge ${c.source === "antigravity" ? "badge-agy" : "badge-claude"}">${c.source === "antigravity" ? "AGY" : "CLAUDE"}</span></td>
+                  <td class="model-name" title="${esc(c.conversation_id)}">${esc(c.label)}</td>
+                  <td class="num" style="text-align:left;color:var(--text-secondary)">${esc(c.last_activity)}</td>
+                  <td class="num">${c.calls}</td>
+                  <td class="num">${fmtTok(c.input_tokens)} / ${fmtTok(c.cache_read_tokens)}</td>
+                  <td class="num">${fmtUsd(c.est_usd)}</td>
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        `;
+      }
+    }
+
+    // Wire controls
+    document.querySelectorAll("#sourceGroup .seg-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("#sourceGroup .seg-btn").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        state.source = btn.dataset.source;
+        loadUsage();
+      });
+    });
+
+    document.querySelectorAll("#daysGroup .seg-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("#daysGroup .seg-btn").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        state.days = Number(btn.dataset.days);
+        loadUsage();
+      });
+    });
+
+    document.getElementById("autoRefresh").addEventListener("change", (e) => {
+      if (state.timerId) clearInterval(state.timerId);
+      const ms = Number(e.target.value);
+      state.timerId = ms > 0 ? setInterval(loadUsage, ms) : null;
+    });
+
+    document.getElementById("refreshBtn").addEventListener("click", loadUsage);
+    document.getElementById("resetTodayBtn").addEventListener("click", () => {
+      state.selectedDate = null;
+      loadUsage();
+    });
+
+    loadUsage();
+  </script>
+</body>
+</html>

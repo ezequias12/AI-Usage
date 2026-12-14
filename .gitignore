@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+.scan_cache.json
+*.tmp
+logs/
+*.lnk
+*.zip
+config.json
+usage_snapshot.js

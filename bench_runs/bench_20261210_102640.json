@@ -1,0 +1,116 @@
+[
+  {
+    "label": "gemini-3.8-flash (medium)",
+    "model": "gemini-3.8-flash",
+    "effort": "medium",
+    "unsupported": false,
+    "score": 100,
+    "max_score": 100,
+    "duration_s": 55.64,
+    "input_tokens": 52288,
+    "output_tokens": 8163,
+    "thinking_tokens": 7234,
+    "est_usd": 0.06983,
+    "tasks": [
+      {
+        "task": "code_edge_cases",
+        "status": "SUCCESS",
+        "score": 40,
+        "max_score": 40,
+        "detail": "ok",
+        "duration_s": 26.26,
+        "input_tokens": 17427,
+        "cache_read_tokens": 0,
+        "output_tokens": 4027,
+        "thinking_tokens": 3466,
+        "est_usd": 0.02817,
+        "conversation_id": "6a37815f-823e-404e-80c3-f695e2e4d4e5"
+      },
+      {
+        "task": "yaml_drift_diag",
+        "status": "SUCCESS",
+        "score": 30,
+        "max_score": 30,
+        "detail": "ok",
+        "duration_s": 14.85,
+        "input_tokens": 17409,
+        "cache_read_tokens": 0,
+        "output_tokens": 2139,
+        "thinking_tokens": 1903,
+        "est_usd": 0.02108,
+        "conversation_id": "e034730a-06be-44a3-bd30-6ee5d97ca70a"
+      },
+      {
+        "task": "reasoning_trap",
+        "status": "SUCCESS",
+        "score": 30,
+        "max_score": 30,
+        "detail": "exact",
+        "duration_s": 14.53,
+        "input_tokens": 17452,
+        "cache_read_tokens": 0,
+        "output_tokens": 1997,
+        "thinking_tokens": 1865,
+        "est_usd": 0.02058,
+        "conversation_id": "33886873-6e2b-4793-9e08-68772795d04d"
+      }
+    ]
+  },
+  {
+    "label": "gemini-3.8-flash (high)",
+    "model": "gemini-3.8-flash",
+    "effort": "high",
+    "unsupported": false,
+    "score": 100,
+    "max_score": 100,
+    "duration_s": 59.83,
+    "input_tokens": 37059,
+    "output_tokens": 8637,
+    "thinking_tokens": 7648,
+    "est_usd": 0.06133,
+    "tasks": [
+      {
+        "task": "code_edge_cases",
+        "status": "SUCCESS",
+        "score": 40,
+        "max_score": 40,
+        "detail": "ok",
+        "duration_s": 32.59,
+        "input_tokens": 17423,
+        "cache_read_tokens": 0,
+        "output_tokens": 4768,
+        "thinking_tokens": 4159,
+        "est_usd": 0.03095,
+        "conversation_id": "8cd8585e-7f6e-4478-80ee-6132659904f8"
+      },
+      {
+        "task": "yaml_drift_diag",
+        "status": "SUCCESS",
+        "score": 30,
+        "max_score": 30,
+        "detail": "ok",
+        "duration_s": 16.0,
+        "input_tokens": 2184,
+        "cache_read_tokens": 15230,
+        "output_tokens": 2062,
+        "thinking_tokens": 1812,
+        "est_usd": 0.01051,
+        "conversation_id": "2cf89e0a-9821-4750-a4f0-f7b8f07db32d"
+      },
+      {
+        "task": "reasoning_trap",
+        "status": "SUCCESS",
+        "score": 30,
+        "max_score": 30,
+        "detail": "exact",
+        "duration_s": 11.24,
+        "input_tokens": 17452,
+        "cache_read_tokens": 0,
+        "output_tokens": 1807,
+        "thinking_tokens": 1677,
+        "est_usd": 0.01987,
+        "conversation_id": "12e9559a-8563-447e-920c-4f0f8c564284"
+      }
+    ]
+  }
+]
