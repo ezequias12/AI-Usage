@@ -30,16 +30,17 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 import autostart  # noqa: E402
-from pricing import PROVIDERS, estimate_usd, load_settings, save_budgets  # noqa: E402
+from pricing import PROVIDERS, estimate_usd, has_known_rate, load_settings, provider_meta, save_settings  # noqa: E402
 
 DASHBOARD_HTML = HERE / "dashboard.html"
 SCAN_CACHE_FILE = HERE / ".scan_cache.json"
 SNAPSHOT_JS = HERE / "usage_snapshot.js"
-# Bump when the cached event shape or pricing changes, so stale entries get rescanned.
-CACHE_VERSION = 2
+# Bump when the cached event shape changes. Pricing changes alone do NOT need a
+# bump: the cache stores token counts only, and USD is computed at aggregate time.
+CACHE_VERSION = 3
 
-VALID_SOURCES = ("all", "antigravity", "claude")
-MAX_DAYS = 90
+VALID_SOURCES = ("all",) + PROVIDERS
+MAX_DAYS = 365
 # Antigravity logs only keep the thinking text, not a token count: ~4 chars per token.
 CHARS_PER_TOKEN_ESTIMATE = 4
 
@@ -169,10 +170,11 @@ def _parse_antigravity_file(filepath: str) -> list[dict[str, Any]]:
                 "model": model,
                 "in_tok": in_tok,
                 "cache_write_tok": 0,
+                "cache_write_5m_tok": 0,
+                "cache_write_1h_tok": 0,
                 "cache_read_tok": cache_read,
                 "out_tok": out_tok,
                 "think_tok": think_est,
-                "usd": estimate_usd("antigravity", model, in_tok=in_tok, cache_read_tok=cache_read, out_tok=out_tok),
             })
     return events
 
@@ -279,14 +281,11 @@ def _parse_claude_file(filepath: Path) -> list[dict[str, Any]]:
                 "model": display_model,
                 "in_tok": in_tok,
                 "cache_write_tok": cache_write,
+                "cache_write_5m_tok": cw_5m,
+                "cache_write_1h_tok": cw_1h,
                 "cache_read_tok": cache_read,
                 "out_tok": out_tok,
                 "think_tok": think_tok,
-                "usd": estimate_usd(
-                    "claude", model,
-                    in_tok=in_tok, cache_write_5m_tok=cw_5m, cache_write_1h_tok=cw_1h,
-                    cache_read_tok=cache_read, out_tok=out_tok,
-                ),
             }
     return list(dedup.values())
 
@@ -342,6 +341,25 @@ def scan_claude(
 # --- Aggregation ------------------------------------------------------------------
 
 
+# --- Scanner registry -------------------------------------------------------
+# One entry per provider, keyed by the provider id in pricing.PROVIDER_REGISTRY.
+# To add a provider: register its rates in pricing.py and add its scanner here.
+
+
+def _agy_dir() -> Path:
+    return Path.home() / ".gemini" / "antigravity" / "brain"
+
+
+def _claude_dir() -> Path:
+    return Path.home() / ".claude" / "projects"
+
+
+SCANNERS = {
+    "antigravity": (scan_antigravity, _agy_dir),
+    "claude": (scan_claude, _claude_dir),
+}
+
+
 def collect_events(
     source_filter: str,
     start_day: date,
@@ -350,55 +368,108 @@ def collect_events(
     brain_dir: Path | None = None,
     claude_dir: Path | None = None,
 ) -> list[dict[str, Any]]:
-    brain_dir = brain_dir or Path.home() / ".gemini" / "antigravity" / "brain"
-    claude_dir = claude_dir or Path.home() / ".claude" / "projects"
+    dirs = {"antigravity": brain_dir or _agy_dir(), "claude": claude_dir or _claude_dir()}
     events: list[dict[str, Any]] = []
     # The tray poller and HTTP threads share the cache: serialize scan + save.
     with _SCAN_LOCK:
         cache = _get_cache()
-        if source_filter in ("all", "antigravity"):
-            events.extend(scan_antigravity(brain_dir, cutoff_epoch, start_day, end_day, cache))
-        if source_filter in ("all", "claude"):
-            events.extend(scan_claude(claude_dir, cutoff_epoch, start_day, end_day, cache))
+        targets = PROVIDERS if source_filter == "all" else (source_filter,)
+        for src in targets:
+            scanner, default_dir = SCANNERS.get(src, (None, None))
+            if scanner is None:
+                continue
+            events.extend(scanner(dirs.get(src, default_dir()), cutoff_epoch, start_day, end_day, cache))
         cache.prune_missing()
         cache.save_if_dirty()
     return events
 
 
-def month_summary(
+MONTHS_SHOWN = 3
+
+
+def _event_usd(ev: dict[str, Any]) -> float:
+    """USD for one event at current rates. Called at aggregate time, never cached."""
+    return estimate_usd(
+        ev.get("source", ""),
+        ev.get("model", ""),
+        in_tok=int(ev.get("in_tok") or 0),
+        cache_write_5m_tok=int(ev.get("cache_write_5m_tok") or 0),
+        cache_write_1h_tok=int(ev.get("cache_write_1h_tok") or 0),
+        cache_read_tok=int(ev.get("cache_read_tok") or 0),
+        out_tok=int(ev.get("out_tok") or 0),
+    )
+
+
+def months_back(day: date, count: int) -> date:
+    """First day of the month `count` months before `day`'s month."""
+    index = day.year * 12 + (day.month - 1) - count
+    return date(index // 12, index % 12 + 1, 1)
+
+
+def monthly_spend(
     events: list[dict[str, Any]],
     target_day: date,
     today: date,
-    daily_budgets: dict[str, float],
-) -> dict[str, Any]:
-    """Month-to-date spend, monthly budget (daily x days in month) and a linear projection."""
-    first = target_day.replace(day=1)
-    days_in_month = calendar.monthrange(first.year, first.month)[1]
-    if (first.year, first.month) == (today.year, today.month):
-        days_elapsed = today.day
-    elif first < today:
-        days_elapsed = days_in_month
-    else:
-        days_elapsed = 0
-    prefix = first.isoformat()[:7]
+    count: int = MONTHS_SHOWN,
+    monthly_budgets: dict[str, float] | None = None,
+) -> list[dict[str, Any]]:
+    """Spend per calendar month (target month first, then the previous ones).
 
-    spent = {p: 0.0 for p in PROVIDERS}
+    For the in-progress month also returns a simple projection:
+    spent so far / days elapsed * days in month, plus the monthly
+    budget (0 when unset) so the dashboard can flag an overrun early.
+    """
+    monthly_budgets = monthly_budgets or {}
+    rows = []
+    for back in range(count):
+        first = months_back(target_day, back)
+        prefix = first.isoformat()[:7]
+        spent = {p: 0.0 for p in PROVIDERS}
+        for ev in events:
+            if ev["day"].startswith(prefix):
+                spent[ev["source"]] += _event_usd(ev)
+        spent["total"] = sum(spent[p] for p in PROVIDERS)
+        in_progress = (first.year, first.month) == (today.year, today.month)
+        days_in_month = calendar.monthrange(first.year, first.month)[1]
+        elapsed = today.day if in_progress else days_in_month
+        projection = {}
+        for p in PROVIDERS:
+            proj = spent[p] / elapsed * days_in_month if elapsed else spent[p]
+            projection[p] = round(proj, 2)
+        projection["total"] = round(sum(projection[p] for p in PROVIDERS), 2)
+        rows.append({
+            "month": prefix,
+            "in_progress": in_progress,
+            "days_in_month": days_in_month,
+            "days_elapsed": elapsed,
+            "spent": {k: round(v, 2) for k, v in spent.items()},
+            "budget": {p: float(monthly_budgets.get(p) or 0.0) for p in PROVIDERS},
+            "projected": projection,
+        })
+    return rows
+
+
+def session_detail(events: list[dict[str, Any]], source: str, conv_id: str) -> list[dict[str, Any]]:
+    """Per-hour, per-model breakdown for one session (newest day data only)."""
+    buckets: dict[tuple[str, str], dict[str, Any]] = {}
     for ev in events:
-        if ev["day"].startswith(prefix):
-            spent[ev["source"]] += ev["usd"]
-    budgets = {p: daily_budgets[p] * days_in_month for p in PROVIDERS}
-    projected = {p: (spent[p] / days_elapsed * days_in_month) if days_elapsed else 0.0 for p in PROVIDERS}
-    for d in (spent, budgets, projected):
-        d["total"] = sum(d[p] for p in PROVIDERS)
-    rnd = lambda d: {k: round(v, 2) for k, v in d.items()}  # noqa: E731
-    return {
-        "month": prefix,
-        "days_elapsed": days_elapsed,
-        "days_in_month": days_in_month,
-        "spent": rnd(spent),
-        "budgets": rnd(budgets),
-        "projected": rnd(projected),
-    }
+        if ev.get("source") != source or ev.get("conv_id") != conv_id:
+            continue
+        dt = ev.get("dt")
+        hour = dt.strftime("%H:00") if dt else "--:--"
+        key = (hour, ev.get("model", ""))
+        b = buckets.setdefault(key, {"hour": hour, "model": ev.get("model", ""), "calls": 0, "in_tok": 0, "cache_read_tok": 0, "out_tok": 0, "think_tok": 0, "cache_write_tok": 0, "usd": 0.0})
+        b["calls"] += 1
+        b["in_tok"] += int(ev.get("in_tok") or 0)
+        b["cache_read_tok"] += int(ev.get("cache_read_tok") or 0)
+        b["out_tok"] += int(ev.get("out_tok") or 0)
+        b["think_tok"] += int(ev.get("think_tok") or 0)
+        b["cache_write_tok"] += int(ev.get("cache_write_tok") or 0)
+        b["usd"] += _event_usd(ev)
+    out = []
+    for b in sorted(buckets.values(), key=lambda x: (x["hour"], -x["usd"])):
+        out.append({**b, "usd": round(b["usd"], 2)})
+    return out
 
 
 def build_usage_payload(
@@ -414,7 +485,7 @@ def build_usage_payload(
         try:
             target_day = date.fromisoformat(target_date_str)
         except ValueError:
-            pass
+            raise ValueError("date must be YYYY-MM-DD") from None
 
     days = max(1, min(days, MAX_DAYS))
     # Ensure window covers both target_day and recent trend
@@ -423,8 +494,8 @@ def build_usage_payload(
     if target_day < start_day:
         start_day = target_day
 
-    # Also scan the whole calendar month of the target day, for the monthly panel.
-    month_first = target_day.replace(day=1)
+    # Also scan the last few calendar months, for the monthly spend panel.
+    month_first = months_back(target_day, MONTHS_SHOWN - 1)
     scan_start = min(start_day, month_first)
     cutoff_epoch = (
         datetime.combine(scan_start, datetime.min.time(), tzinfo=now_local.tzinfo)
@@ -453,20 +524,21 @@ def build_usage_payload(
         bucket["cache_read_tok"] += ev["cache_read_tok"]
         bucket["out_tok"] += ev["out_tok"]
         bucket["think_tok"] += ev["think_tok"]
-        bucket["usd"] += ev["usd"]
+        bucket["usd"] += _event_usd(ev)  # USD at today's rates, never the cached value
 
     by_day_all: dict[str, dict[str, Any]] = defaultdict(empty_bucket)
     by_day_src: dict[str, dict[str, dict[str, Any]]] = defaultdict(
-        lambda: {"antigravity": empty_bucket(), "claude": empty_bucket()}
+        lambda: {p: empty_bucket() for p in PROVIDERS}
     )
     by_model_target: dict[tuple[str, str], dict[str, Any]] = defaultdict(empty_bucket)
     by_conv_target: dict[tuple[str, str], dict[str, Any]] = defaultdict(
         lambda: {**empty_bucket(), "conv_label": "", "last_dt": None, "models": set()}
     )
+    unknown_models: set[str] = set()
 
     target_iso = target_day.isoformat()
-    source_totals_period = {"antigravity": empty_bucket(), "claude": empty_bucket()}
-    source_totals_target = {"antigravity": empty_bucket(), "claude": empty_bucket()}
+    source_totals_period = {p: empty_bucket() for p in PROVIDERS}
+    source_totals_target = {p: empty_bucket() for p in PROVIDERS}
 
     for ev in all_events:
         d = ev["day"]
@@ -484,8 +556,9 @@ def build_usage_payload(
                 by_conv_target[(src, ev["conv_id"])],
             ):
                 add(bucket, ev)
-
             source_totals_target[src]["convs"].add(ev["conv_id"])
+            if not has_known_rate(src, ev["model"]):
+                unknown_models.add(f"{src}:{ev['model']}")
             c_b = by_conv_target[(src, ev["conv_id"])]
             c_b["conv_label"] = ev["conv_label"]
             c_b["models"].add(ev["model"])
@@ -510,10 +583,9 @@ def build_usage_payload(
         k = cur.isoformat()
         row = serialize_bucket(by_day_all[k])
         row["date"] = k
-        row["antigravity_usd"] = round(by_day_src[k]["antigravity"]["usd"], 2)
-        row["claude_usd"] = round(by_day_src[k]["claude"]["usd"], 2)
-        row["antigravity_calls"] = by_day_src[k]["antigravity"]["calls"]
-        row["claude_calls"] = by_day_src[k]["claude"]["calls"]
+        for p in PROVIDERS:
+            row[f"{p}_usd"] = round(by_day_src[k][p]["usd"], 2)
+            row[f"{p}_calls"] = by_day_src[k][p]["calls"]
         daily_trend.append(row)
         cur += timedelta(days=1)
 
@@ -521,7 +593,12 @@ def build_usage_payload(
     target_row["date"] = target_iso
 
     models_list = [
-        {"source": src, "model": model, **serialize_bucket(b)}
+        {
+            "source": src,
+            "model": model,
+            "known_rate": has_known_rate(src, model),
+            **serialize_bucket(b),
+        }
         for (src, model), b in sorted(by_model_target.items(), key=lambda kv: kv[1]["usd"], reverse=True)
     ]
 
@@ -537,7 +614,7 @@ def build_usage_payload(
         for (src, cid), b in sorted(by_conv_target.items(), key=lambda kv: kv[1]["usd"], reverse=True)
     ][:15]
 
-    period_totals = {
+    period_totals: dict[str, Any] = {
         "days": len(daily_trend),
         "calls": sum(r["calls"] for r in daily_trend),
         "input_tokens": sum(r["input_tokens"] for r in daily_trend),
@@ -546,28 +623,78 @@ def build_usage_payload(
         "output_tokens": sum(r["output_tokens"] for r in daily_trend),
         "thinking_tokens": sum(r["thinking_tokens"] for r in daily_trend),
         "est_usd": round(sum(r["est_usd"] for r in daily_trend), 2),
-        "antigravity": serialize_bucket(source_totals_period["antigravity"]),
-        "claude": serialize_bucket(source_totals_period["claude"]),
     }
+    for p in PROVIDERS:
+        period_totals[p] = serialize_bucket(source_totals_period[p])
 
     settings = load_settings()
     return {
         "generated_at": now_local.strftime("%Y-%m-%d %H:%M:%S"),
         "target_date": target_iso,
         "source_filter": source_filter,
+        "providers": provider_meta(),
         "daily_budget_usd": settings["daily_budget_usd"],
         "budgets": settings["budgets"],
+        "monthly_budgets": settings["monthly_budgets"],
         "alert_thresholds": settings["alert_thresholds"],
-        "month": month_summary(all_events, target_day, now_local.date(), settings["budgets"]),
+        "unknown_rate_models": sorted(unknown_models),
+        "months": monthly_spend(all_events, target_day, now_local.date(), monthly_budgets=settings["monthly_budgets"]),
         "target_day": target_row,
-        "target_sources": {
-            "antigravity": serialize_bucket(source_totals_target["antigravity"]),
-            "claude": serialize_bucket(source_totals_target["claude"]),
-        },
+        "target_sources": {p: serialize_bucket(source_totals_target[p]) for p in PROVIDERS},
         "by_model": models_list,
         "top_conversations": convs_list,
         "daily_trend": daily_trend,
         "period_totals": period_totals,
+    }
+
+
+def build_tray_payload() -> dict[str, Any]:
+    """Light payload for the tray poller: today only, no months or trend scan."""
+    now_local = datetime.now().astimezone()
+    today = now_local.date()
+    cutoff = (datetime.combine(today, datetime.min.time(), tzinfo=now_local.tzinfo) - timedelta(days=1)).timestamp()
+    events = collect_events("all", today, today, cutoff)
+    spent = {p: 0.0 for p in PROVIDERS}
+    for ev in events:
+        if ev.get("source") in spent:
+            spent[ev["source"]] += _event_usd(ev)
+    settings = load_settings()
+    # No "months" here: this payload only scans today, so a month total would be wrong.
+    return {
+        "generated_at": now_local.strftime("%Y-%m-%d %H:%M:%S"),
+        "target_date": today.isoformat(),
+        "target_sources": {
+            p: {"est_usd": round(spent[p], 2), "calls": sum(1 for e in events if e.get("source") == p)}
+            for p in PROVIDERS
+        },
+        "budgets": settings["budgets"],
+        "monthly_budgets": settings["monthly_budgets"],
+        "alert_thresholds": settings["alert_thresholds"],
+    }
+
+
+def build_session_payload(source: str, conv_id: str, target_date_str: str | None = None) -> dict[str, Any]:
+    if source not in VALID_SOURCES or source == "all":
+        raise ValueError(f"source must be one of {PROVIDERS}")
+    if not conv_id or len(conv_id) > 200:
+        raise ValueError("invalid conversation id")
+    now_local = datetime.now().astimezone()
+    target_day = now_local.date()
+    if target_date_str:
+        try:
+            target_day = date.fromisoformat(target_date_str)
+        except ValueError:
+            raise ValueError("date must be YYYY-MM-DD") from None
+    cutoff = (datetime.combine(target_day, datetime.min.time(), tzinfo=now_local.tzinfo) - timedelta(days=1)).timestamp()
+    events = collect_events(source, target_day, target_day, cutoff)
+    detail = session_detail(events, source, conv_id)
+    return {
+        "source": source,
+        "conversation_id": conv_id,
+        "date": target_day.isoformat(),
+        "rows": detail,
+        "total_usd": round(sum(r["usd"] for r in detail), 2),
+        "calls": sum(r["calls"] for r in detail),
     }
 
 
@@ -651,17 +778,39 @@ class UsageHandler(BaseHTTPRequestHandler):
             self._send_json(HTTPStatus.OK, payload)
             return
 
+        if parsed.path == "/api/session":
+            qs = urllib.parse.parse_qs(parsed.query)
+            source = qs.get("source", [""])[0]
+            conv_id = qs.get("id", [""])[0]
+            target_date = qs.get("date", [None])[0]
+            try:
+                payload = build_session_payload(source, conv_id, target_date)
+            except ValueError as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+                return
+            except Exception as exc:
+                self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": str(exc)})
+                return
+            self._send_json(HTTPStatus.OK, payload)
+            return
+
         self._send(HTTPStatus.NOT_FOUND, "text/plain", b"Not Found")
 
     def _handle_save_settings(self) -> None:
         try:
-            body = _read_json_body(self)
-            if not isinstance(body, dict) or not ({"budgets", "autostart"} & body.keys()):
-                raise ValueError('expected {"budgets": {...}} and/or {"autostart": true|false}')
+            max_bytes = 8192
+            body = _read_json_body(self, max_bytes=max_bytes)
+            if not isinstance(body, dict) or not ({"budgets", "monthly_budgets", "alert_thresholds", "autostart"} & body.keys()):
+                raise ValueError('expected {"budgets": {...}}, {"monthly_budgets": {...}}, {"alert_thresholds": [0.8, 1.0]} and/or {"autostart": true|false}')
             if "autostart" in body and not isinstance(body["autostart"], bool):
                 raise ValueError("autostart must be true or false")
-            if "budgets" in body:
-                save_budgets(body["budgets"])
+            has_settings = any(k in body for k in ("budgets", "monthly_budgets", "alert_thresholds"))
+            if has_settings:
+                save_settings(
+                    new_budgets=body.get("budgets"),
+                    monthly_budgets=body.get("monthly_budgets"),
+                    alert_thresholds=body.get("alert_thresholds"),
+                )
             if "autostart" in body:
                 autostart.set_enabled(body["autostart"])
             settings = settings_view()

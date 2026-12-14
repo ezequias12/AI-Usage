@@ -129,8 +129,7 @@ def main(start_hidden: bool = False) -> int:
         tray_icon.icon_for("stale"),
         "AI Usage · reading logs…",
         menu=pystray.Menu(
-            pystray.MenuItem(lambda _: provider_line("antigravity"), None, enabled=False),
-            pystray.MenuItem(lambda _: provider_line("claude"), None, enabled=False),
+            *[pystray.MenuItem(lambda _, p=p: provider_line(p), None, enabled=False) for p in PROVIDERS],
             pystray.Menu.SEPARATOR,
             pystray.MenuItem("Open dashboard", show_window, default=True),
             pystray.MenuItem("Refresh now", lambda _i, _m: threading.Thread(target=poll_once, daemon=True).start()),
@@ -152,7 +151,7 @@ def main(start_hidden: bool = False) -> int:
 
     def poll_once() -> None:
         try:
-            data = usage_server.build_usage_payload(days=1, source_filter="all")
+            data = usage_server.build_tray_payload()
         except Exception:
             # Keep the last good numbers visible, flagged as stale.
             tray_icon_obj.title = tray_tooltip(state["spent"], state["budgets"], state["updated_at"], stale=True)

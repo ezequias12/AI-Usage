@@ -52,15 +52,15 @@
     :disabled { cursor: default; opacity: .6; }
     :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
     svg { width: 17px; height: 17px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-    .row, .topbar, .section-head, .actions, .seg-group, .status, .legend, .provider, .budget-line, .pace-line {
+    .row, .topbar, .section-head, .actions, .seg-group, .status, .legend, .provider, .budget-line {
       display: flex;
       align-items: center;
       gap: 8px;
     }
-    .topbar, .section-head, .budget-line, .pace-line { justify-content: space-between; flex-wrap: wrap; }
+    .topbar, .section-head, .budget-line { justify-content: space-between; flex-wrap: wrap; }
     .topbar { margin-bottom: 20px; }
     .logo { width: 38px; height: 38px; margin-right: 4px; }
-    .status, .subtitle, .pace-line, .metric-note, .footnote { font-size: 12px; color: var(--text-muted); }
+    .status, .subtitle, .metric-note, .footnote { font-size: 12px; color: var(--text-muted); }
     .status { gap: 6px; }
     .live-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--text-muted); }
     .live-dot[data-state="live"] { background: var(--ok); box-shadow: 0 0 8px #59dfac55; }
@@ -87,7 +87,7 @@
     .expense { align-self: center; }
     #kpiCost { font-size: clamp(34px,3.6vw,52px); font-weight: 650; letter-spacing: -.05em; line-height: 1.3; margin: 5px 0; }
     #costDate { color: var(--accent); font-weight: 500; }
-    .budget-row, .month-row { margin-top: 14px; }
+    .budget-row { margin-top: 14px; }
     .provider { gap: 6px; font-size: 13px; font-weight: 600; }
     .provider::before { content: ""; width: 9px; height: 9px; background: var(--provider); border-radius: 3px; }
     [data-provider="antigravity"], .badge-agy { --provider: var(--agy); }
@@ -96,9 +96,24 @@
     .budget-line small { font-size: inherit; color: var(--text-muted); }
     .budget-bar { margin: 10px 0 6px; background: #303744; height: 7px; border-radius: 7px; overflow: hidden; }
     .budget-fill { height: 100%; border-radius: inherit; background: var(--provider); }
-    .pace-line { margin-top: 4px; gap: 3px; }
-    .pace { color: var(--ok); font-weight: 600; }
-    .over, #budgetError { color: var(--danger); }
+    #budgetError { color: var(--danger); }
+    .warn-banner { background: #2a2113; color: #ffd167; border: 1px solid #5a4818; border-radius: 10px; padding: 10px 15px; font-size: 13px; }
+    .month-proj { display: block; font-size: 11px; color: var(--text-muted); white-space: normal; }
+    .month-proj.over { color: var(--danger); font-weight: 600; }
+    .unknown-tag { color: var(--warn); font-size: 11px; font-weight: 600; }
+    tr.session-row { cursor: pointer; }
+    tr.session-row:hover { background: #ffffff07; }
+    #sessionDetail { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 10px; }
+    #sessionDetail h3 { margin-bottom: 6px; }
+    .month-wrap { overflow-x: auto; }
+    .month-table { width: 100%; margin-top: 10px; border-collapse: collapse; font-size: 13px; }
+    .month-table th, .month-table td { padding: 7px 0 7px 10px; text-align: right; vertical-align: top; white-space: nowrap; }
+    .month-table th:first-child, .month-table td:first-child { padding-left: 0; text-align: left; }
+    .month-table th { font-size: 12px; font-weight: 500; color: var(--text-muted); }
+    .month-table th .provider { justify-content: flex-end; font-weight: 500; font-size: 12px; }
+    .month-table tbody tr { border-top: 1px solid var(--line); }
+    .month-table td:last-child { font-weight: 600; }
+    .month-table .so-far { display: block; font-size: 11px; color: var(--text-muted); font-weight: 400; }
     .metrics { display: grid; grid-template-columns: .85fr 1.2fr 1.2fr; padding: 14px 0; border-top: 1px solid var(--line); background: #10141b80; border-radius: 0 0 14px 14px; }
     .metrics > div { padding: 0 var(--pad); }
     dd { display: flex; align-items: baseline; gap: 4px 12px; flex-wrap: wrap; font-size: 21px; font-weight: 600; }
@@ -199,7 +214,8 @@
       :root { --gap: 10px; --pad: 13px; }
       body { padding: 12px 16px; }
       .topbar { margin-bottom: 12px; }
-      .budget-row, .month-row { margin-top: 9px; }
+      .budget-row { margin-top: 9px; }
+      .month-table th, .month-table td { padding-top: 5px; padding-bottom: 5px; }
       .metrics { padding: 9px 0; }
       dd { font-size: 18px; gap: 1px 8px; }
       .chart-wrap { height: 139px; gap: 2px; }
@@ -268,6 +284,17 @@
       <label class="section-head">Claude
         <input type="number" id="budgetInputClaude" min="0.01" max="100000" step="0.01" required inputmode="decimal">
       </label>
+      <p class="subtitle">Monthly budget (USD, empty = no monthly limit)</p>
+      <label class="section-head">Antigravity / month
+        <input type="number" id="monthlyBudgetInputAntigravity" min="0" max="3000000" step="1" inputmode="decimal" placeholder="no limit">
+      </label>
+      <label class="section-head">Claude / month
+        <input type="number" id="monthlyBudgetInputClaude" min="0" max="3000000" step="1" inputmode="decimal" placeholder="no limit">
+      </label>
+      <label class="section-head">Alert thresholds (% of daily budget)
+        <input type="text" id="thresholdsInput" placeholder="e.g. 80, 100" style="width:150px;text-align:right;background:var(--bg-base)" inputmode="decimal">
+      </label>
+      <p class="subtitle">Tray alerts fire once per day per provider when daily spend crosses each threshold (e.g. 80% and 100% of the daily budget).</p>
       <label class="section-head" id="autostartRow" hidden>Start with Windows
         <input type="checkbox" role="switch" id="autostart">
       </label>
@@ -314,8 +341,8 @@
         </section>
         <section>
           <div class="section-head">
-            <h2 id="monthTitle">Monthly outlook</h2>
-            <span class="subtitle" id="monthDays"></span>
+            <h2>Monthly spend</h2>
+            <span class="subtitle">estimated · proj = month-end pace</span>
           </div>
           <div id="monthRows">—</div>
         </section>
@@ -347,6 +374,7 @@
         <div class="chart-wrap" id="chartWrap" role="group" aria-label="Daily spend in USD"></div>
       </div>
     </section>
+    <div class="warn-banner" id="unknownBanner" hidden></div>
     <div id="emptyDay" class="empty-state section-head" hidden>
       <p id="emptyMessage"></p>
       <button id="showAllBtn">Show all providers</button>
@@ -359,6 +387,7 @@
       <div class="card">
         <div class="section-head"><h2>Top sessions</h2><span class="subtitle" id="convDateLabel"></span></div>
         <div class="table-wrap" id="convsContainer">—</div>
+        <div id="sessionDetail" hidden></div>
       </div>
     </section>
   </main>
@@ -367,10 +396,15 @@
   <script>
     const $ = id => document.getElementById(id);
     const offline = location.protocol === "file:";
-    const PROVIDERS = [
+    let PROVIDERS = [
       { key: "antigravity", id: "Antigravity" },
       { key: "claude", id: "Claude" },
     ];
+    function adoptProviders(data) {
+      if (Array.isArray(data?.providers) && data.providers.length) {
+        PROVIDERS = data.providers.map(p => ({ key: p.key, id: p.label || p.key }));
+      }
+    }
     const state = {
       source: "all",
       days: 14,
@@ -489,31 +523,35 @@
       }
     }
 
-    function renderMonth(month, source) {
-      if (!month?.budgets || !month.spent || !month.projected) {
+    function renderMonths(months, source) {
+      if (!Array.isArray(months) || !months.length) {
         $("monthRows").textContent = "Monthly data unavailable for this report.";
-        $("monthDays").textContent = "";
         return;
       }
-      $("monthTitle").textContent = new Date(month.month + "-01T12:00:00")
-        .toLocaleDateString("en-US", { month: "long", year: "numeric" }) + " budget";
-      $("monthDays").textContent = `${month.days_elapsed} of ${month.days_in_month} days`;
-      $("monthRows").innerHTML = PROVIDERS.filter(p => source === "all" || source === p.key).map(({ key, id }) => {
-        const spent = month.spent[key];
-        const cap = month.budgets[key];
-        const forecast = month.projected[key];
-        const over = forecast > cap;
-        return `<div class="month-row" data-provider="${key}">
-          <div class="budget-line">
-            <span class="provider">${id}</span>
-            <span>${fmtUsd(spent)} <small>/ ${fmtUsd(cap)}</small></span>
-          </div>
-          <div class="pace-line">
-            <span>Projected ${fmtUsd(forecast)}</span>
-            <span class="pace ${over ? "over" : ""}">${over ? "Over pace" : "On pace"}</span>
-          </div>
-        </div>`;
+      const cols = PROVIDERS.filter(p => source === "all" || source === p.key);
+      const showTotal = cols.length > 1;
+      const head = cols.map(({ key, id }) => `<th scope="col"><span class="provider" data-provider="${key}">${id}</span></th>`).join("")
+        + (showTotal ? `<th scope="col">Total</th>` : "");
+      const body = months.filter(m => m.in_progress || m.spent.total > 0).map(m => {
+        const label = new Date(m.month + "-01T12:00:00").toLocaleDateString("en-US", { month: "short", year: "numeric" });
+        const cell = (keyName, val) => {
+          let note = "";
+          if (m.in_progress) {
+            const budget = m.budget?.[keyName] || 0;
+            const proj = m.projected?.[keyName];
+            if (proj !== undefined && proj !== null) {
+              const over = budget > 0 && proj > budget;
+              const title = `Projected by month end${budget > 0 ? ", monthly budget " + fmtUsd(budget) : ""}`;
+              note = `<span class="month-proj${over ? " over" : ""}" title="${title}">proj ${fmtUsd(proj)}${budget > 0 ? " / " + fmtUsd(budget) : ""}</span>`;
+            }
+          }
+          return `<td>${fmtUsd(val)}${note}</td>`;
+        };
+        const cells = cols.map(({ key }) => cell(key, m.spent[key])).join("")
+          + (showTotal ? cell("total", m.spent.total) : "");
+        return `<tr><td>${esc(label)}${m.in_progress ? '<span class="so-far">so far</span>' : ""}</td>${cells}</tr>`;
       }).join("");
+      $("monthRows").innerHTML = `<div class="month-wrap"><table class="month-table"><thead><tr><th scope="col">Month</th>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
     }
 
     function renderChart(data) {
@@ -563,7 +601,44 @@
       }
     }
 
+    function renderUnknownBanner(data) {
+      const banner = $("unknownBanner");
+      const unknown = Array.isArray(data.unknown_rate_models) ? data.unknown_rate_models : [];
+      if (!unknown.length) { banner.hidden = true; banner.textContent = ""; return; }
+      banner.hidden = false;
+      banner.textContent = "Models with no known rate table (using the provider default rate, cost may be off): " + unknown.join(", ");
+    }
+
+    async function showSessionDetail(source, convId, dateStr) {
+      const box = $("sessionDetail");
+      box.hidden = false;
+      box.innerHTML = `<p class="subtitle">Loading session…</p>`;
+      if (offline) {
+        box.innerHTML = `<p class="subtitle">Session detail is unavailable offline.</p>`;
+        return;
+      }
+      try {
+        const params = new URLSearchParams({ source, id: convId });
+        if (dateStr) params.set("date", dateStr);
+        const res = await fetch("/api/session?" + params, { cache: "no-store" });
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        const detail = await res.json();
+        if (!detail.rows?.length) {
+          box.innerHTML = `<h3>Session detail</h3><p class="subtitle">No calls for this session on ${esc(detail.date || "")}.</p>`;
+          return;
+        }
+        const rows = detail.rows.map(r => `<tr><td>${esc(r.hour)}</td><td class="model-name">${esc(r.model)}</td><td class="num">${r.calls}</td><td class="num">${fmtTok(r.in_tok)}</td><td class="num">${fmtTok(r.cache_read_tok)}</td><td class="num">${fmtTok(r.out_tok)}</td><td class="num">${fmtUsd(r.usd)}</td></tr>`).join("");
+        box.innerHTML = `<h3>Session detail · ${detail.calls} calls · ${fmtUsd(detail.total_usd)}</h3><div class="table-wrap"><table><thead><tr><th>Hour</th><th>Model</th><th class="num">Calls</th><th class="num">In</th><th class="num">Cache</th><th class="num">Out</th><th class="num">USD</th></tr></thead><tbody>${rows}</tbody></table></div><p class="subtitle">Calls per hour and model for the selected session.</p>`;
+      } catch (err) {
+        box.innerHTML = `<p class="subtitle">Could not load session detail: ${esc(err.message)}</p>`;
+      }
+    }
+
     function render(data) {
+      adoptProviders(data);
+      $("sessionDetail").hidden = true;
+      $("sessionDetail").innerHTML = "";
+      renderUnknownBanner(data);
       const day = data.target_day;
       const today = data.target_date === localDate();
       const date = labelDate(data.target_date);
@@ -577,7 +652,7 @@
       $("costDate").textContent = today ? "Today · " + date : date;
       $("modelDateLabel").textContent = $("convDateLabel").textContent = today ? "Today" : date;
       renderBudgets(data);
-      renderMonth(data.month, source);
+      renderMonths(data.months, source);
 
       $("kpiCalls").textContent = day.calls.toLocaleString("en-US");
       $("kpiConvs").textContent = day.conversations + (day.conversations === 1 ? " session" : " sessions");
@@ -622,7 +697,7 @@
               ${data.by_model.map((m) => `
                 <tr>
                   <td><span class="badge ${m.source === "antigravity" ? "badge-agy" : "badge-claude"}">${m.source === "antigravity" ? "AGY" : "CLAUDE"}</span></td>
-                  <td class="model-name">${esc(m.model)}</td>
+                  <td class="model-name">${esc(m.model)}${m.known_rate === false ? ' <span class="unknown-tag" title="No known rate table, priced at the provider default">no rate</span>' : ""}</td>
                   <td class="num">${m.calls}</td>
                   <td class="num">${fmtTok(m.input_tokens)}</td>
                   <td class="num">${fmtTok(m.cache_read_tokens)}</td>
@@ -654,7 +729,7 @@
             </thead>
             <tbody>
               ${data.top_conversations.map((c) => `
-                <tr>
+                <tr class="session-row" data-source="${esc(c.source)}" data-conv="${esc(c.conversation_id)}" tabindex="0" title="Click to see calls per hour and model">
                   <td><span class="badge ${c.source === "antigravity" ? "badge-agy" : "badge-claude"}">${c.source === "antigravity" ? "AGY" : "CLAUDE"}</span></td>
                   <td class="model-name" title="${esc(c.conversation_id)}">${esc(c.label)}</td>
                   <td class="num" style="text-align:left;color:var(--text-secondary)">${esc(c.last_activity)}</td>
@@ -666,6 +741,11 @@
             </tbody>
           </table>
         `;
+        document.querySelectorAll("#convsContainer tr.session-row").forEach(row => {
+          const open = () => showSessionDetail(row.dataset.source, row.dataset.conv, data.target_date);
+          row.addEventListener("click", open);
+          row.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } });
+        });
       }
     }
 
@@ -708,8 +788,10 @@
     const inputs = PROVIDERS.map(({ id }) => $("budgetInput" + id));
     let saving = false;
     let settingsRequest = 0;
+    const monthlyInputs = PROVIDERS.map(({ id }) => $("monthlyBudgetInput" + id));
+    const thresholdsInput = $("thresholdsInput");
     function setFormDisabled(disabled) {
-      for (const field of [...inputs, startup, saveBtn]) field.disabled = disabled;
+      for (const field of [...inputs, ...monthlyInputs, thresholdsInput, startup, saveBtn]) field.disabled = disabled;
     }
 
     $("editBudgetsBtn").addEventListener("click", async () => {
@@ -727,7 +809,10 @@
         if (!dialog.open || request !== settingsRequest) return;
         PROVIDERS.forEach(({ key }, i) => {
           inputs[i].value = Number(settings.budgets[key]).toFixed(2);
+          const m = Number(settings.monthly_budgets?.[key] || 0);
+          monthlyInputs[i].value = m > 0 ? m : "";
         });
+        thresholdsInput.value = (settings.alert_thresholds || []).map(t => Math.round(t * 100)).join(", ");
         $("autostartRow").hidden = offline || settings.autostart_available === false || typeof settings.autostart !== "boolean";
         startup.checked = !!settings.autostart;
         const marks = (settings.alert_thresholds || []).map(t => Math.round(t * 100) + "%").join(" and ");
@@ -748,10 +833,21 @@
     $("budgetForm").addEventListener("submit", async event => {
       event.preventDefault();
       if (saveBtn.disabled || offline) return;
-      const changes = { budgets: {} };
+      const changes = { budgets: {}, monthly_budgets: {} };
+      try {
       PROVIDERS.forEach(({ key }, i) => {
         changes.budgets[key] = inputs[i].valueAsNumber;
+        const rawMonthly = monthlyInputs[i].value.trim();
+        changes.monthly_budgets[key] = rawMonthly === "" ? 0 : Number(rawMonthly);
+        if (!Number.isFinite(changes.monthly_budgets[key]) || changes.monthly_budgets[key] < 0) throw new Error("Monthly budget must be blank or a positive number.");
       });
+      const rawThresholds = thresholdsInput.value.trim();
+      if (rawThresholds) {
+        const parsed = rawThresholds.split(/[\s,;]+/).filter(Boolean).map(v => Number(v));
+        if (parsed.length > 10 || parsed.some(v => !Number.isFinite(v) || v <= 0 || v > 1000)) throw new Error("Thresholds must be like 80, 100 (percent of the daily budget).");
+        changes.alert_thresholds = parsed.map(v => v / 100);
+      }
+      } catch (err) { errorBox.textContent = "Could not save: " + err.message; return; }
       if (!$("autostartRow").hidden) changes.autostart = startup.checked;
       saving = true;
       setFormDisabled(true);

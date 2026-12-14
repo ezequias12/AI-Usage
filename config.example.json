@@ -1,4 +1,5 @@
 {
   "budgets": {"antigravity": 4.50, "claude": 4.50},
+  "monthly_budgets": {"antigravity": 0.0, "claude": 0.0},
   "alert_thresholds": [0.8, 1.0]
 }

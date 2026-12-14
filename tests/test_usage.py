@@ -73,6 +73,47 @@ class PricingTests(unittest.TestCase):
         usd = pricing.estimate_usd("antigravity", "gemini-4-hydrogen-high", in_tok=1_000_000, out_tok=1_000_000)
         self.assertAlmostEqual(usd, 1.50 + 7.50)
 
+    def test_unknown_model_falls_back_but_is_flagged(self):
+        self.assertFalse(pricing.has_known_rate("claude", "claude-secret-model-9"))
+        self.assertTrue(pricing.has_known_rate("claude", "claude-opus-4-8"))
+        self.assertFalse(pricing.has_known_rate("antigravity", "gemini-unknown-x"))
+        self.assertFalse(pricing.has_known_rate("nope", "whatever"))
+        # Unknown models still price at the provider default (CLAUDE_DEFAULT output 20/M).
+        usd = pricing.estimate_usd("claude", "claude-secret-model-9", out_tok=1_000_000)
+        self.assertAlmostEqual(usd, 20.0)
+
+    def test_provider_registry_is_single_source(self):
+        self.assertEqual(pricing.PROVIDERS, tuple(pricing.PROVIDER_REGISTRY))
+        self.assertEqual(pricing.provider_meta(), [
+            {"key": "antigravity", "label": "Antigravity", "short": "AGY"},
+            {"key": "claude", "label": "Claude", "short": "Claude"},
+        ])
+
+    def test_monthly_budgets_and_thresholds_settings(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = Path(tmp) / "config.json"
+            with mock.patch.object(pricing, "CONFIG_FILE", cfg):
+                out = pricing.save_settings(monthly_budgets={"claude": 150.0}, alert_thresholds=[0.5, 0.9, 1.0])
+                self.assertEqual(out["monthly_budgets"], {"antigravity": 0.0, "claude": 150.0})
+                self.assertEqual(out["alert_thresholds"], [0.5, 0.9, 1.0])
+                saved = json.loads(cfg.read_text(encoding="utf-8"))
+                self.assertEqual(saved["monthly_budgets"]["claude"], 150.0)
+                # 0 clears the monthly limit.
+                out = pricing.save_settings(monthly_budgets={"claude": 0})
+                self.assertEqual(out["monthly_budgets"]["claude"], 0.0)
+                for bad_kwargs in (
+                    {"monthly_budgets": {"claude": -1}},
+                    {"monthly_budgets": {"openai": 10}},
+                    {"alert_thresholds": []},
+                    {"alert_thresholds": [0]},
+                    {"alert_thresholds": [11]},
+                    {"alert_thresholds": [True]},
+                    {"monthly_budgets": {"claude": False}},
+                    {"new_budgets": {"claude": True}},
+                ):
+                    with self.assertRaises(ValueError, msg=bad_kwargs):
+                        pricing.save_settings(**bad_kwargs)
+
     def test_settings_fallback_on_bad_config(self):
         with tempfile.TemporaryDirectory() as tmp:
             cfg = Path(tmp) / "config.json"
@@ -160,8 +201,12 @@ class ClaudeScanTests(unittest.TestCase):
     def test_one_hour_cache_write_is_priced_at_2x(self):
         write(self.root / "p" / "a.jsonl", [claude_row("r", out=0, cw=1_000_000, cw_1h=1_000_000)])
         (ev,) = self.scan()
+        # The cache stores tokens only; USD is computed at aggregate time.
+        self.assertNotIn("usd", ev)
+        self.assertEqual(ev["cache_write_1h_tok"], 1_000_000)
+        self.assertEqual(ev["cache_write_5m_tok"], 0)
         expected = pricing.estimate_usd("claude", "claude-opus-5-5", in_tok=10, cache_write_1h_tok=1_000_000)
-        self.assertAlmostEqual(ev["usd"], expected)
+        self.assertAlmostEqual(us._event_usd(ev), expected)
 
     def test_cache_hit_still_dedups_across_files(self):
         write(self.root / "p" / "a.jsonl", [claude_row("req_1")])
@@ -185,37 +230,97 @@ class AntigravityScanTests(unittest.TestCase):
             self.assertEqual(ev["conv_label"], "conv-123")
 
 
-class MonthSummaryTests(unittest.TestCase):
+class MonthlySpendTests(unittest.TestCase):
     def ev(self, day: str, src: str, usd: float) -> dict:
-        return {"day": day, "source": src, "usd": usd}
+        # Events carry tokens/model only; USD comes from _event_usd at aggregate time.
+        # Pick models whose output rate reproduces `usd` from out_tok alone:
+        # claude-opus-5-5 bills $20/M output, hydrogen bills $7.50/M.
+        if src == "claude":
+            return {"day": day, "source": src, "model": "claude-opus-5-5",
+                    "in_tok": 0, "cache_write_5m_tok": 0, "cache_write_1h_tok": 0,
+                    "cache_read_tok": 0, "out_tok": int(round(usd * 50_000))}
+        return {"day": day, "source": src, "model": "x-hydrogen",
+                "in_tok": 0, "cache_write_5m_tok": 0, "cache_write_1h_tok": 0,
+                "cache_read_tok": 0, "out_tok": int(round(usd * 1_000_000 / 7.5))}
 
-    def test_current_month_projection(self):
+    def test_spend_per_month_newest_first(self):
         events = [self.ev("2026-12-01", "claude", 10), self.ev("2026-12-10", "antigravity", 20),
-                  self.ev("2026-11-30", "claude", 99)]
-        m = us.month_summary(events, DAY, DAY, {"antigravity": 1.0, "claude": 2.0})
-        self.assertEqual((m["month"], m["days_elapsed"], m["days_in_month"]), ("2026-12", 10, 31))
-        self.assertEqual(m["spent"], {"antigravity": 20.0, "claude": 10.0, "total": 30.0})
-        self.assertEqual(m["budgets"], {"antigravity": 31.0, "claude": 62.0, "total": 93.0})
-        self.assertEqual(m["projected"]["total"], 93.0)
+                  self.ev("2026-11-30", "claude", 99), self.ev("2026-10-02", "antigravity", 1),
+                  self.ev("2026-09-30", "claude", 500)]
+        rows = us.monthly_spend(events, DAY, DAY)
+        self.assertEqual([r["month"] for r in rows], ["2026-12", "2026-11", "2026-10"])
+        self.assertEqual([r["in_progress"] for r in rows], [True, False, False])
+        self.assertEqual(rows[0]["spent"], {"antigravity": 20.0, "claude": 10.0, "total": 30.0})
+        self.assertEqual(rows[1]["spent"]["total"], 99.0)
+        self.assertEqual(rows[2]["spent"]["total"], 1.0)
 
-    def test_past_month_uses_all_days(self):
-        m = us.month_summary([self.ev("2026-11-05", "claude", 30)], date(2026, 11, 5), DAY,
-                             {"antigravity": 1.0, "claude": 1.0})
-        self.assertEqual((m["days_elapsed"], m["days_in_month"]), (30, 30))
-        self.assertEqual(m["projected"]["claude"], 30.0)
+    def test_monthly_projection_and_budget(self):
+        # Dec has 31 days; on day 10 with $31 spent, projection is $96.10.
+        rows = us.monthly_spend([self.ev("2026-12-01", "claude", 31.0)], DAY, DAY,
+                                monthly_budgets={"claude": 60.0})
+        cur = rows[0]
+        self.assertEqual(cur["days_in_month"], 31)
+        self.assertEqual(cur["days_elapsed"], 10)
+        self.assertEqual(cur["budget"]["claude"], 60.0)
+        self.assertAlmostEqual(cur["projected"]["claude"], 96.1)
+        # A finished month projects to its real spend.
+        self.assertEqual(rows[1]["projected"]["claude"], rows[1]["spent"]["claude"])
+
+    def test_months_back_crosses_year(self):
+        self.assertEqual(us.months_back(date(2027, 1, 15), 2), date(2026, 11, 1))
+        self.assertEqual(us.months_back(date(2026, 12, 31), 0), date(2026, 12, 1))
 
     def test_period_totals_exclude_month_only_days(self):
         rows = []
         for d, usd in (("2026-12-01", 50.0), ("2026-12-10", 2.0)):
-            rows.append({"source": "claude", "day": d, "ts": f"{d}T15:00:00Z", "conv_id": "c", "conv_label": "c",
-                         "model": "m", "in_tok": 0, "cache_write_tok": 0, "cache_read_tok": 0, "out_tok": 0,
-                         "think_tok": 0, "usd": usd, "dt": None})
+            rows.append(self.ev(d, "claude", usd) | {"ts": f"{d}T15:00:00Z", "conv_id": "c", "conv_label": "c",
+                         "cache_write_tok": 0, "think_tok": 0, "dt": None})
         fake_now = mock.MagicMock(wraps=us.datetime)
         fake_now.now.return_value = us.datetime(2026, 12, 10, 12, 0).astimezone()
         with mock.patch.object(us, "collect_events", return_value=rows), mock.patch.object(us, "datetime", fake_now):
             p = us.build_usage_payload(days=3)
         self.assertEqual(p["period_totals"]["est_usd"], 2.0)
-        self.assertEqual(p["month"]["spent"]["claude"], 52.0)
+        self.assertEqual(p["months"][0]["spent"]["claude"], 52.0)
+        self.assertEqual(p["unknown_rate_models"], [])
+
+    def test_unknown_models_flagged_in_payload(self):
+        rows = [self.ev("2026-12-10", "claude", 2.0) | {"model": "claude-secret-9",
+                "ts": "2026-12-10T15:00:00Z", "conv_id": "c", "conv_label": "c",
+                "cache_write_tok": 0, "think_tok": 0, "dt": None}]
+        fake_now = mock.MagicMock(wraps=us.datetime)
+        fake_now.now.return_value = us.datetime(2026, 12, 10, 12, 0).astimezone()
+        with mock.patch.object(us, "collect_events", return_value=rows), mock.patch.object(us, "datetime", fake_now):
+            p = us.build_usage_payload(days=1)
+        self.assertEqual(p["unknown_rate_models"], ["claude:claude-secret-9"])
+        self.assertFalse(p["by_model"][0]["known_rate"])
+        self.assertEqual(p["target_sources"]["claude"]["conversations"], 1)
+        self.assertEqual(p["providers"][0], {"key": "antigravity", "label": "Antigravity", "short": "AGY"})
+
+    def test_tray_payload_is_light_and_today_only(self):
+        rows = [self.ev("2026-12-10", "claude", 3.0) | {"ts": "x", "conv_id": "c", "conv_label": "c",
+                "cache_write_tok": 0, "think_tok": 0, "dt": None}]
+        fake_now = mock.MagicMock(wraps=us.datetime)
+        fake_now.now.return_value = us.datetime(2026, 12, 10, 12, 0).astimezone()
+        with mock.patch.object(us, "collect_events", return_value=rows), mock.patch.object(us, "datetime", fake_now):
+            p = us.build_tray_payload()
+        self.assertEqual(p["target_sources"]["claude"]["est_usd"], 3.0)
+        for heavy in ("months", "daily_trend", "by_model", "top_conversations", "period_totals"):
+            self.assertNotIn(heavy, p)
+
+    def test_session_payload_rejects_bad_date(self):
+        with self.assertRaises(ValueError):
+            us.build_session_payload("claude", "sess-1", "2026-13-45")
+
+    def test_session_detail_groups_by_hour_and_model(self):
+        base = self.ev("2026-12-10", "claude", 1.0) | {"conv_id": "sess-1", "cache_write_tok": 0, "think_tok": 0}
+        e1 = base | {"dt": us.datetime(2026, 12, 10, 9, 15)}
+        e2 = base | {"dt": us.datetime(2026, 12, 10, 9, 50), "out_tok": 0}
+        e3 = base | {"conv_id": "other", "dt": us.datetime(2026, 12, 10, 9, 15)}
+        rows = us.session_detail([e1, e2, e3], "claude", "sess-1")
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["hour"], "09:00")
+        self.assertEqual(rows[0]["calls"], 2)
+        self.assertAlmostEqual(rows[0]["usd"], 1.0)
 
 
 class TrayIconTests(unittest.TestCase):

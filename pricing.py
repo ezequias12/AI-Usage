@@ -70,13 +70,42 @@ AGY_RATES: list[tuple[str, Rates]] = [
 AGY_DEFAULT = _agy(3.00, 0.15, 15.00)
 
 
+# --- Provider registry -----------------------------------------------------
+# Single place that lists every provider: label, short name and rate table.
+# To add a provider: add its rates table, register it here, and add its
+# scanner in usage_server.SCANNERS. Order here is the display order.
+
+PROVIDER_REGISTRY: dict[str, dict] = {
+    "antigravity": {"label": "Antigravity", "short": "AGY", "rates": AGY_RATES, "default": AGY_DEFAULT},
+    "claude": {"label": "Claude", "short": "Claude", "rates": CLAUDE_RATES, "default": CLAUDE_DEFAULT},
+}
+PROVIDERS: tuple[str, ...] = tuple(PROVIDER_REGISTRY)
+PROVIDER_NAMES: dict[str, str] = {k: v["short"] for k, v in PROVIDER_REGISTRY.items()}
+PROVIDER_LABELS: dict[str, str] = {k: v["label"] for k, v in PROVIDER_REGISTRY.items()}
+
+
+def provider_meta() -> list[dict]:
+    """Provider list for the dashboard payload (key/label/short per provider)."""
+    return [{"key": k, "label": v["label"], "short": v["short"]} for k, v in PROVIDER_REGISTRY.items()]
+
+
 def rates_for(source: str, model: str) -> Rates:
     m_low = (model or "").lower()
-    table, default = (AGY_RATES, AGY_DEFAULT) if source == "antigravity" else (CLAUDE_RATES, CLAUDE_DEFAULT)
+    entry = PROVIDER_REGISTRY.get(source)
+    table, default = (entry["rates"], entry["default"]) if entry else (CLAUDE_RATES, CLAUDE_DEFAULT)
     for needle, rates in table:
         if needle in m_low:
             return rates
     return default
+
+
+def has_known_rate(source: str, model: str) -> bool:
+    """True when the model matches a rate-table needle (not the fallback default)."""
+    entry = PROVIDER_REGISTRY.get(source)
+    if not entry:
+        return False
+    m_low = (model or "").lower()
+    return any(needle in m_low for needle, _ in entry["rates"])
 
 
 def estimate_usd(
@@ -108,24 +137,33 @@ def estimate_usd(
 
 # --- User settings (config.json next to this file) -------------------------
 
-PROVIDERS = ("antigravity", "claude")
-PROVIDER_NAMES = {"antigravity": "AGY", "claude": "Claude"}
+
 MAX_BUDGET_USD = 100_000.0
 
 DEFAULT_SETTINGS = {
     # Daily reference budget per provider, in USD. Editable from the dashboard.
     "budgets": {"antigravity": 4.50, "claude": 4.50},
+    # Monthly reference budget per provider, in USD. 0 / absent = no monthly limit.
+    "monthly_budgets": {"antigravity": 0.0, "claude": 0.0},
     # Tray notifications fire once per day per provider when spend crosses each fraction.
     "alert_thresholds": [0.8, 1.0],
 }
+MAX_MONTHLY_BUDGET_USD = 3_000_000.0
 
 
-def _valid_budget(value) -> float | None:
+def _valid_budget(value, max_usd: float = MAX_BUDGET_USD) -> float | None:
+    if isinstance(value, bool):
+        return None
     try:
         v = float(value)
     except (TypeError, ValueError):
         return None
-    return v if 0 < v <= MAX_BUDGET_USD else None
+    return v if 0 < v <= max_usd else None
+
+
+def _is_zero(value) -> bool:
+    """True for a numeric 0 (not False: bool is an int subclass)."""
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and value == 0
 
 
 def _read_config() -> dict:
@@ -134,6 +172,20 @@ def _read_config() -> dict:
         return raw if isinstance(raw, dict) else {}
     except (OSError, ValueError):
         return {}
+
+
+def _valid_thresholds(value) -> list[float] | None:
+    """Validate alert thresholds: fractions of the daily budget, e.g. [0.8, 1.0]."""
+    if not isinstance(value, list) or not value:
+        return None
+    out = []
+    for t in value:
+        if not isinstance(t, (int, float)) or isinstance(t, bool):
+            return None
+        if not (0 < float(t) <= 10):
+            return None
+        out.append(float(t))
+    return sorted(set(out))
 
 
 def load_settings() -> dict:
@@ -149,43 +201,79 @@ def load_settings() -> dict:
             if v is not None:
                 budgets[p] = v
 
+    monthly_budgets = dict(DEFAULT_SETTINGS["monthly_budgets"])
+    if isinstance(user.get("monthly_budgets"), dict):
+        for p in PROVIDERS:
+            v = _valid_budget(user["monthly_budgets"].get(p), MAX_MONTHLY_BUDGET_USD)
+            if v is not None:
+                monthly_budgets[p] = v
+            elif _is_zero(user["monthly_budgets"].get(p)):
+                monthly_budgets[p] = 0.0
+
     thresholds = DEFAULT_SETTINGS["alert_thresholds"]
-    raw_t = user.get("alert_thresholds")
-    if isinstance(raw_t, list):
-        parsed = [float(t) for t in raw_t if isinstance(t, (int, float)) and 0 < t <= 10]
-        if parsed:
-            thresholds = sorted(set(parsed))
+    parsed_t = _valid_thresholds(user.get("alert_thresholds"))
+    if parsed_t:
+        thresholds = parsed_t
 
     return {
         "budgets": budgets,
+        "monthly_budgets": monthly_budgets,
         "daily_budget_usd": round(sum(budgets.values()), 2),
         "alert_thresholds": list(thresholds),
     }
 
 
-def save_budgets(new_budgets: dict) -> dict:
-    """Validate and persist per-provider budgets. Raises ValueError on bad input."""
-    if not isinstance(new_budgets, dict) or not new_budgets:
-        raise ValueError("budgets must be an object like {\"antigravity\": 4.5, \"claude\": 4.5}")
-    unknown = set(new_budgets) - set(PROVIDERS)
-    if unknown:
-        raise ValueError(f"unknown provider(s): {sorted(unknown)}")
-    clean = {}
-    for p, v in new_budgets.items():
-        b = _valid_budget(v)
-        if b is None:
-            raise ValueError(f"budget for {p} must be a number between 0 and {MAX_BUDGET_USD:,.0f}")
-        clean[p] = round(b, 2)
+def save_settings(
+    new_budgets: dict | None = None,
+    monthly_budgets: dict | None = None,
+    alert_thresholds: list | None = None,
+) -> dict:
+    """Validate and persist budgets / monthly budgets / alert thresholds.
+
+    Raises ValueError on bad input. At least one field must be provided.
+    """
+    if new_budgets is None and monthly_budgets is None and alert_thresholds is None:
+        raise ValueError('expected {"budgets": {...}}, {"monthly_budgets": {...}} and/or {"alert_thresholds": [0.8, 1.0]}')
+
+    def _clean_budgets(values: dict, max_usd: float, allow_zero: bool) -> dict:
+        if not isinstance(values, dict) or not values:
+            raise ValueError("budgets must be an object like {\"antigravity\": 4.5, \"claude\": 4.5}")
+        unknown = set(values) - set(PROVIDERS)
+        if unknown:
+            raise ValueError(f"unknown provider(s): {sorted(unknown)}")
+        clean = {}
+        for p, v in values.items():
+            if allow_zero and _is_zero(v):
+                clean[p] = 0.0
+                continue
+            b = _valid_budget(v, max_usd)
+            if b is None:
+                raise ValueError(f"budget for {p} must be a number between 0 and {max_usd:,.0f}")
+            clean[p] = round(b, 2)
+        return clean
 
     current = load_settings()
     user = _read_config()
     user.pop("daily_budget_usd", None)  # superseded by per-provider budgets
-    user["budgets"] = {**current["budgets"], **clean}
+    if new_budgets is not None:
+        user["budgets"] = {**current["budgets"], **_clean_budgets(new_budgets, MAX_BUDGET_USD, allow_zero=False)}
+    if monthly_budgets is not None:
+        user["monthly_budgets"] = {**current["monthly_budgets"], **_clean_budgets(monthly_budgets, MAX_MONTHLY_BUDGET_USD, allow_zero=True)}
+    if alert_thresholds is not None:
+        parsed = _valid_thresholds(alert_thresholds)
+        if not parsed:
+            raise ValueError("alert_thresholds must be a list of fractions like [0.8, 1.0] (0 < t <= 10)")
+        user["alert_thresholds"] = parsed
     user.setdefault("alert_thresholds", current["alert_thresholds"])
     tmp = CONFIG_FILE.with_suffix(".tmp")
     tmp.write_text(json.dumps(user, indent=2) + "\n", encoding="utf-8")
     os.replace(tmp, CONFIG_FILE)
     return load_settings()
+
+
+def save_budgets(new_budgets: dict) -> dict:
+    """Backwards compatible: persist only daily budgets."""
+    return save_settings(new_budgets=new_budgets)
 
 
 class BudgetAlerts:
