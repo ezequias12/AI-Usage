@@ -151,6 +151,7 @@ fn refresh_preference_and_muted_alerts_survive_reopening_without_changing_startu
         notify: false,
         thresholds: "90, 100".into(),
         monthly_claude: "12.5".into(),
+        claude: "".into(),
         ..prefs
     });
     assert!(!ui.get_settings_open());
@@ -158,6 +159,8 @@ fn refresh_preference_and_muted_alerts_survive_reopening_without_changing_startu
     assert!(!saved.daily_notifications);
     assert_eq!(saved.alert_thresholds, [0.9, 1.]);
     assert_eq!(saved.monthly_budgets.claude, 12.5);
+    assert_eq!(saved.budgets.claude, 0.);
+    assert!(view::preferences(&saved, false).claude.is_empty());
     assert_eq!(settings::refresh_seconds(&path), 15);
     APP.set(None);
 }

@@ -66,9 +66,9 @@ export component Settings inherits Card {
         content-height: 408px;
         VerticalLayout {
             x: 10px; y: 0; width: root.width - 40px; height: 408px; alignment: start;
-            Note { height: 22px; text: "Daily budgets in USD"; }
-            agy := Field { title: "Antigravity"; value: root.initial.agy; enter => { root.submit(); } }
-            claude := Field { title: "Claude"; value: root.initial.claude; enter => { root.submit(); } }
+            Note { height: 30px; text: "Daily budgets in USD · Leave blank for no limit"; }
+            agy := Field { title: "Antigravity"; placeholder: "No limit"; value: root.initial.agy; enter => { root.submit(); } }
+            claude := Field { title: "Claude"; placeholder: "No limit"; value: root.initial.claude; enter => { root.submit(); } }
             Note { height: 30px; text: "Monthly budgets in USD · Leave blank for no limit"; }
             ma := Field { title: "Antigravity / month"; placeholder: "No limit"; value: root.initial.monthly-agy; enter => { root.submit(); } }
             mc := Field { title: "Claude / month"; placeholder: "No limit"; value: root.initial.monthly-claude; enter => { root.submit(); } }

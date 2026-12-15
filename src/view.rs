@@ -143,7 +143,17 @@ fn budgets(data: &Value, sources: &[Source]) -> ModelRc<Budget> {
     list(sources.iter().map(|p| {
         let cap = num(&data["budgets"][p.key()]);
         let spent = num(&data["target_sources"][p.key()]["est_usd"]);
-        let ratio = if cap > 0. { spent / cap } else { 0. };
+        if cap <= 0. {
+            return Budget {
+                source: p.label().into(),
+                amount: format!("{} spent", usd(spent)).into(),
+                balance: "Unlimited".into(),
+                percent: "".into(),
+                used: 0.,
+                warning: false,
+            };
+        }
+        let ratio = spent / cap;
         Budget {
             source: p.label().into(),
             amount: format!("{} of {}", usd(spent), usd(cap)).into(),
@@ -459,7 +469,8 @@ pub fn render(ui: &Dashboard, data: &Value, detail: Option<(&str, &Value)>) {
 }
 
 pub fn preferences(settings: &Settings, startup: bool) -> Preferences {
-    let monthly = |n: f64| {
+    // Zero means unlimited, so it is shown as an empty field.
+    let limit = |n: f64| {
         if n > 0. {
             Text::from(n.to_string())
         } else {
@@ -467,10 +478,10 @@ pub fn preferences(settings: &Settings, startup: bool) -> Preferences {
         }
     };
     Preferences {
-        agy: settings.budgets.antigravity.to_string().into(),
-        claude: settings.budgets.claude.to_string().into(),
-        monthly_agy: monthly(settings.monthly_budgets.antigravity),
-        monthly_claude: monthly(settings.monthly_budgets.claude),
+        agy: limit(settings.budgets.antigravity),
+        claude: limit(settings.budgets.claude),
+        monthly_agy: limit(settings.monthly_budgets.antigravity),
+        monthly_claude: limit(settings.monthly_budgets.claude),
         thresholds: settings
             .alert_thresholds
             .iter()
@@ -490,7 +501,8 @@ pub fn changes(p: Preferences, was_enabled: bool) -> Result<Changes, String> {
             .parse::<f64>()
             .map_err(|_| "Enter a valid budget.".to_string())
     };
-    let monthly = |s: &str| {
+    // Blank means no limit for both daily and monthly budgets.
+    let limit = |s: &str| {
         if s.trim().is_empty() {
             Ok(0.)
         } else {
@@ -513,12 +525,12 @@ pub fn changes(p: Preferences, was_enabled: bool) -> Result<Changes, String> {
     };
     Ok(Changes {
         budgets: Providers {
-            antigravity: amount(&p.agy)?,
-            claude: amount(&p.claude)?,
+            antigravity: limit(&p.agy)?,
+            claude: limit(&p.claude)?,
         },
         monthly_budgets: Providers {
-            antigravity: monthly(&p.monthly_agy)?,
-            claude: monthly(&p.monthly_claude)?,
+            antigravity: limit(&p.monthly_agy)?,
+            claude: limit(&p.monthly_claude)?,
         },
         daily_notifications: p.notify,
         alert_thresholds: thresholds,

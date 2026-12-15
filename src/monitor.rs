@@ -70,6 +70,11 @@ pub fn poll(
         let name = p.short();
         let total = cents(spent[p]);
         let cap = settings.budgets[p];
+        if cap <= 0. {
+            tooltip.push_str(&format!("\n{name} ${total:.2} · no limit"));
+            lines[p] = format!("{name} today: ${total:.2} · no limit");
+            continue;
+        }
         let ratio = total / cap;
         if ratio >= 1. {
             status = Status::Over;

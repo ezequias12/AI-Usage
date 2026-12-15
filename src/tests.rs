@@ -272,3 +272,31 @@ fn native_monthly_projections_use_current_pace_and_finished_months_have_no_forec
     assert_eq!(finished.summary.row_data(1).unwrap().note, "No forecast");
     assert_eq!(finished.elapsed, -1.);
 }
+
+#[test]
+fn unlimited_daily_budget_never_warns_and_is_labeled() {
+    use slint::Model;
+    let tmp = tempfile::tempdir().unwrap();
+    let mut index = Index::new(tmp.path());
+    let now = Local::now();
+    let day = now.date_naive();
+    write(
+        &tmp.path().join(".claude/projects/P/session.jsonl"),
+        &format!("{}\n", row("a", 1_000_000)),
+    );
+    let mut settings = Settings::load(&tmp.path().join("config.json")).unwrap();
+    settings.budgets.claude = 0.;
+    let (reading, messages) =
+        monitor::poll(&mut index, &settings, &mut monitor::Alerts::default()).unwrap();
+    assert_eq!(reading.status, monitor::Status::Ok);
+    assert!(messages.is_empty());
+    assert!(reading.tooltip.contains("Claude") && reading.tooltip.contains("no limit"));
+    assert!(reading.lines.claude.ends_with("· no limit"));
+    let range = Range::new(now, 14, None, None).unwrap();
+    let events = index.scan(range.scan_start, day, None).unwrap();
+    let report = crate::view::report(&range.usage(&events, &settings));
+    let claude = report.budgets.row_data(1).unwrap();
+    assert_eq!(claude.balance, "Unlimited");
+    assert_eq!(claude.used, 0.);
+    assert!(!claude.warning);
+}

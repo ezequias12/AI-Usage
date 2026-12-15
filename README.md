@@ -25,7 +25,7 @@ Settings are saved atomically to `config.json` next to the executable. A missing
 
 | Setting | Meaning |
 | --- | --- |
-| `budgets` | Daily reference USD per provider. Default 4.50 each. |
+| `budgets` | Daily reference USD per provider. Default 4.50 each. Zero means unlimited. |
 | `monthly_budgets` | Monthly limits. Zero means unlimited. |
 | `alert_thresholds` | Daily fractions, e.g. `[0.8, 1.0]`. Enter percentages in Settings. |
 | `daily_notifications` | Disable to silence warnings and overruns. Bars and tray colors still update. |
