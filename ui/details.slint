@@ -1,0 +1,182 @@
+import { Theme, Label, Note, Card, Action, Hit, Provider, Heading, Glyph, Progress, ScrollPane } from "common.slint";
+import { Report, UsageRow } from "types.slint";
+
+export component Month inherits Card {
+    in property <Report> report;
+    in-out property <bool> expanded;
+    private property <bool> narrow: self.width < 620px;
+    private property <length> pad: narrow ? 14px : 20px;
+    private property <length> top: narrow ? 72px : 60px;
+    private property <length> bottom: top + (narrow ? 164px : 68px) + (report.pace != "" ? 48px : 0px);
+    height: bottom + pad + (expanded ? 44px + 48px * report.history.length : 0px);
+    Heading {
+        x: root.pad; y: root.pad; title: "Monthly overview";
+        caption: root.narrow ? "" : root.report.month;
+        icon: @image-url("icons/CalendarDays.svg");
+    }
+    if root.narrow: Note { x: root.pad; y: 43px; height: 18px; text: root.report.month; }
+    Action {
+        plain: true; x: root.width - self.width - root.pad; y: root.width < 390px ? 37px : root.pad - 3px;
+        height: 30px; width: 156px;
+        title: "    Monthly breakdown";
+        Glyph { x: 4px; width: 14px; source: @image-url("icons/down.svg"); transform-rotation: root.expanded ? 0deg : -90deg; tint: #b4b4ff; }
+        ink: #b4b4ff;
+        clicked => { root.expanded = !root.expanded; }
+    }
+    for item[i] in root.report.summary: Rectangle {
+        x: root.pad + (root.narrow ? 0px : i * self.width);
+        width: (root.width - 2 * root.pad) / (root.narrow ? 1 : 3);
+        y: root.top + (root.narrow ? 55px * i : 0px);
+        height: root.narrow ? 53px : 66px;
+        property <length> left: i > 0 && !root.narrow ? root.pad : 0px;
+        if i > 0 && !root.narrow: Rectangle { x: 0; width: 1px; background: Theme.line; }
+        Label { x: parent.left; y: 0px; height: 20px; text: item.title; color: Theme.secondary; }
+        Label {
+            x: parent.left; y: root.narrow ? 21px : 20px; height: 29px;
+            text: item.value; font-size: root.narrow ? 18px : 22px; font-weight: 600; letter-spacing: -0.5px;
+            color: item.danger ? Theme.danger : Theme.text;
+        }
+        Note {
+            x: parent.left; y: root.narrow ? 20px : 49px; height: 18px;
+            text: item.note; color: item.danger ? Theme.danger : Theme.muted;
+            horizontal-alignment: root.narrow ? right : TextHorizontalAlignment.left;
+        }
+    }
+    if root.report.pace != "": Rectangle {
+        x: root.pad; y: root.bottom - 34px; width: root.width - 2 * root.pad; height: 34px;
+        Note { width: parent.width; y: 0; height: 19px; text: root.report.pace; }
+        if root.report.elapsed >= 0: Note { width: parent.width; y: 0; height: 19px; horizontal-alignment: right; text: round(root.report.elapsed * 100) + "% of month elapsed"; }
+        Progress { y: 26px; ratio: root.report.used; tint: root.report.used > 1 ? Theme.danger : Theme.accent; }
+        if root.report.elapsed >= 0: Rectangle { x: root.report.elapsed * (parent.width - 2px); y: 23px; width: 2px; height: 13px; background: white; }
+    }
+    if root.expanded: ScrollPane {
+        x: root.pad; y: root.bottom + 8px; width: root.width - 2 * root.pad; height: root.height - self.y - 8px;
+        content-width: max(self.width, 110px + root.report.month-headings.length * 190px);
+        content-height: self.height;
+        history := Rectangle {
+            width: max(root.width - 2 * root.pad, 110px + root.report.month-headings.length * 190px);
+            x: 0;
+            property <length> column-width: (self.width - 110px) / max(1, root.report.month-headings.length);
+            Note { x: 0; y: 0; height: 32px; text: "Month"; }
+            for header[i] in root.report.month-headings: Note {
+                x: 110px + history.column-width * i; width: history.column-width; y: 0; height: 32px; text: header; horizontal-alignment: right;
+                color: header == "Claude" ? Theme.claude : header == "Antigravity" ? Theme.agy : Theme.secondary;
+            }
+            for row[j] in root.report.history: Rectangle {
+                y: 32px + j * 48px; height: 48px;
+                Rectangle { y: 0; height: 1px; background: Theme.line; }
+                Label { x: 0; width: 110px; text: row.title; }
+                for amount[i] in row.amounts: Rectangle {
+                    x: 110px + history.column-width * i; width: history.column-width;
+                    Label { width: parent.width; text: amount; y: row.notes[i] == "" ? 14px : 5px; height: 20px; horizontal-alignment: right; }
+                    Note { width: parent.width; y: 25px; height: 18px; text: row.notes[i]; color: row.warnings[i] ? Theme.danger : Theme.muted; horizontal-alignment: right; }
+                }
+            }
+        }
+    }
+}
+
+component Cell inherits Label {
+    in property <bool> header;
+    horizontal-alignment: right;
+    font-size: 12px;
+    font-family: header ? "Geist" : "Geist Mono";
+    color: header ? Theme.muted : Theme.secondary;
+}
+
+component Row inherits Rectangle {
+    in property <bool> header;
+    in property <bool> session;
+    in property <bool> detail;
+    in property <UsageRow> record;
+    property <length> name-x: detail ? 68px : self.width < 600px ? 94px : 104px;
+    property <length> tail: session ? 316px : detail ? 450px : self.width < 600px ? 312px : 333px;
+    Rectangle { height: 1px; y: root.height - 1px; background: Theme.line; }
+    if root.header || root.detail: Note { x: 0; text: root.header ? (root.detail ? "Hour" : "Source") : root.record.time; }
+    if !root.header && !root.detail: Provider { name: root.record.source; x: 0; width: 100px; small: true; colored: true; }
+    Label {
+        x: root.name-x; width: root.width - root.tail - self.x - 4px;
+        text: root.header ? (root.session ? "Session" : "Model") : root.record.name;
+        font-size: root.header ? 12px : 13px;
+        font-weight: root.header ? 400 : 500;
+        color: root.header ? Theme.muted : root.record.unknown ? Theme.warn : Theme.text;
+    }
+    if root.session: Cell {
+        x: root.width - 310px; width: 54px; horizontal-alignment: left; header: root.header;
+        text: root.header ? "Last" : root.record.time;
+    }
+    Cell {
+        x: root.width - (root.session ? 259px : root.tail); width: 53px; header: root.header;
+        text: root.header ? "Calls" : root.record.calls;
+    }
+    if root.session: Cell {
+        x: root.width - 201px; width: 129px; header: root.header;
+        text: root.header ? "In / Cache" : root.record.input + " / " + root.record.cache;
+    }
+    if !root.session: Cell {
+        x: root.width - root.tail + 57px; width: 57px; header: root.header;
+        text: root.header ? "In" : root.record.input;
+    }
+    if !root.session: Cell {
+        x: root.width - root.tail + 119px; width: root.tail < 320px ? 60px : 73px; header: root.header;
+        text: root.header ? "Cache" : root.record.cache;
+    }
+    if root.detail: Cell {
+        x: root.width - 252px; width: 58px; header: root.header;
+        text: root.header ? "Write" : root.record.writes;
+    }
+    if root.detail: Cell {
+        x: root.width - 191px; width: 58px; header: root.header;
+        text: root.header ? "Think" : root.record.thinking;
+    }
+    if !root.session: Cell {
+        x: root.width - 132px; width: 60px; header: root.header;
+        text: root.header ? "Out" : root.record.output;
+    }
+    Cell {
+        x: root.width - 68px; width: 68px; header: root.header;
+        text: root.header ? "USD" : root.record.cost;
+        color: root.header ? Theme.muted : Theme.text; font-weight: root.header ? 400 : 650;
+    }
+}
+
+export component Table inherits Card {
+    in property <[UsageRow]> rows;
+    in property <string> date;
+    in property <bool> sessions;
+    in property <bool> detail;
+    in property <string> selection;
+    in property <string> title;
+    callback select(string, string);
+    callback close;
+    private property <length> pad: self.width < 580px ? 14px : 20px;
+    private property <length> table-width: max(detail ? 700px : 543px, self.width - 2 * pad);
+    private property <length> table-height: rows.length * 40px + 38px;
+    height: table-height + 40px + pad * 2 + (table-width > self.width - 2 * pad ? 12px : 0px);
+    Heading {
+        x: root.pad; y: root.pad; width: root.width - 2 * root.pad;
+        title: root.detail ? "" : root.sessions ? "Top sessions" : "By model";
+        icon: root.sessions || root.detail ? @image-url("icons/MessagesSquare.svg") : @image-url("icons/Layers.svg");
+    }
+    if root.detail: Label { x: root.pad + 25px; y: root.pad; height: 24px; width: root.width - 2 * root.pad - 62px; text: root.title; font-size: 14px; font-weight: 600; }
+    if root.detail: Action { x: root.width - root.pad - 30px; y: root.pad - 3px; width: 30px; height: 30px; hint: "Close session detail"; icon: @image-url("icons/close.svg"); clicked => { root.close(); } }
+    if !root.detail: Note { x: root.pad; y: root.pad; height: 24px; width: root.width - 2 * root.pad; text: root.date; horizontal-alignment: right; }
+    ScrollPane {
+        x: root.pad; y: root.pad + 40px; width: root.width - root.pad * 2; height: root.height - self.y - root.pad;
+        content-height: self.height; content-width: root.table-width;
+        Row { x: 0; y: 0; height: 38px; width: root.table-width; header: true; session: root.sessions; detail: root.detail; }
+        for row[i] in root.rows: Rectangle {
+            x: 0; y: 38px + i * 40px; width: root.table-width; height: 40px;
+            background: root.sessions && root.selection == row.source + "/" + row.id ? #24243b : transparent;
+            Row { record: row; session: root.sessions; detail: root.detail; }
+            if root.sessions: Rectangle {
+                background: select-row.hovered ? #ffffff0c : transparent;
+                border-color: select-row.keyboard ? Theme.accent : transparent; border-width: 1px; border-radius: 5px;
+                select-row := Hit {
+                    accessible-label: row.source + " " + row.name + " " + row.cost;
+                    clicked => { root.select(row.source, row.id); }
+                }
+            }
+        }
+    }
+}

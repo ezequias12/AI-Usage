@@ -1,0 +1,33 @@
+export struct Metric {
+    title: string, value: string, note: string, delta: string, direction: int, trend: [float],
+}
+export struct Day {
+    date: string, label: string, tip: string, agy: float, claude: float, selected: bool,
+}
+export struct Budget {
+    source: string, amount: string, balance: string, percent: string, used: float, warning: bool,
+}
+export struct Summary {
+    title: string, value: string, note: string, danger: bool,
+}
+export struct MonthRow {
+    title: string, amounts: [string], notes: [string], warnings: [bool],
+}
+export struct UsageRow {
+    source: string, id: string, name: string, time: string, calls: string, input: string,
+    cache: string, writes: string, thinking: string, output: string, cost: string, unknown: bool,
+}
+export struct Report {
+    date: string, today: bool, updated: string, metrics: [Metric], period: string, days: [Day],
+    scale: [string], empty-chart: bool, budgets: [Budget], month: string, summary: [Summary],
+    pace: string, elapsed: float, used: float, month-headings: [string], history: [MonthRow],
+    models: [UsageRow], sessions: [UsageRow], unknown: string, empty: string, compact-counts: string,
+}
+export struct Preferences {
+    agy: string, claude: string, monthly-agy: string, monthly-claude: string,
+    thresholds: string, notify: bool, startup: bool,
+}
+
+export global Plots {
+    pure callback curve([float], color, length, length, length) -> image;
+}

@@ -1,51 +1,80 @@
-# AI Usage Telemetry (`Usage/`)
+# AI Usage Telemetry
 
-Local tray icon and dashboard for daily Antigravity and Claude Code token usage, with reference USD estimates. It also holds a `gemini-4-hydrogen` vs `gemini-4-neon` benchmark.
+Local Windows tray monitor for Claude Code and Antigravity. Rust handles accounting, scanning, settings, notifications and reports. Slint renders the native dashboard in software. The executable embeds the UI, fonts, icons and rate tables.
 
-Everything runs on your machine. The dashboard server listens only on `127.0.0.1`, sends no CORS headers, and rejects requests from other websites (`Origin` / `Sec-Fetch-Site`) and from foreign `Host` names (DNS rebinding).
+## Run on Windows x64
 
-## Setup
+Extract the entire ZIP to a writable folder owned by your user. Open **ai-usage.exe**. The monitor works offline. The portable package is also an editable source tree. Its root contains `Cargo.toml`, `Cargo.lock`, `src/`, `ui/`, the build and test scripts and the ready-to-run executable. Being able to use the app does not require a compiler.
+
+**Optional installation.** Run `instalar.bat` for shortcuts in the app folder and your Start menu plus a Windows notification identity. This does not enable startup. The tray and **Settings** both offer **Start with Windows**. For local shortcuts only, run `./install.ps1 -LocalOnly` in PowerShell.
+
+**Upgrades.** Choose **Quit** on the current tray icon before replacing files. Keep your own `config.json` next to the executable. Your usage history remains in your Windows profile. When changing folders, disable startup first, recreate shortcuts and re-enable startup from the new location if desired.
+
+## Daily use
+
+- **AI Usage Tray** starts just the monitor. It checks today's spend every five seconds. The icon is green normally, amber at a warning threshold, red at or over budget and gray after a failed refresh. Hover for totals. Right-click for refresh, compact view, startup and quit.
+- **AI Usage** opens the full dashboard. Launching it again focuses the same instance. The window's close button and Alt+F4 release the dashboard. Minimize keeps the window available. **Quit** stops monitoring.
+- Drag the header or logo, double-click to maximize or restore, and drag the edges to resize. **Compact view** shows today across both providers. **Expand dashboard** restores the previous filters and size while the window remains open.
+- Choose 7, 14 or 30 days and switch between stacked bars and areas. Focus a day and use the arrow keys and Enter to select it. Cards compare against the preceding day when available. Cached input is reported separately.
+- Click a session or press Enter for its breakdown by hour and model. Repeated clicks keep the same selection. Escape closes the detail. Refresh preserves it while the session remains in the report.
+- The monthly panel projects current spend from elapsed calendar days. A combined limit is shown only when each displayed provider has a cap.
+
+## Settings and privacy
+
+Settings are saved atomically to `config.json` next to the executable. A missing file uses the defaults in `config.example.json`. If the file contains invalid JSON, correct it before saving. The app refuses to overwrite unreadable settings.
+
+| Setting | Meaning |
+| --- | --- |
+| `budgets` | Daily reference USD per provider. Default 4.50 each. |
+| `monthly_budgets` | Monthly limits. Zero means unlimited. |
+| `alert_thresholds` | Daily fractions, e.g. `[0.8, 1.0]`. Enter percentages in Settings. |
+| `daily_notifications` | Disable to silence warnings and overruns. Bars and tray colors still update. |
+| `refresh_seconds` | Dashboard refresh interval in seconds. Choose 5, 15, 30 (default), or 0 for manual updates. The independent tray scan still runs every five seconds. |
+
+The running monitor remembers crossed thresholds for each provider until the local date changes. Re-enabling notifications does not replay muted crossings. Restarting the application resets this in-memory state.
+
+The app reads these locations under the current Windows profile.
+
+- `.gemini\antigravity\brain\*\.system_generated\logs\transcript.jsonl`
+- `.claude\projects\**\*.jsonl`, including subagents
+
+The scanner indexes usage metadata in memory. It checks file signatures, reads appended records after validating the previous tail and re-reads changed or truncated files when necessary. For Claude it keeps the final streamed row for a request and deduplicates copied requests across files. Antigravity thinking tokens are approximated from character counts. Costs are estimates using the ordered tables in `rates.json`. Unknown models use the last entry and are flagged in the dashboard. Rebuild after changing rates.
+
+The dashboard sends requests to the scanner on a local worker thread. No HTTP port is opened. The portable archive uses an explicit file list that excludes logs, settings, usage exports and compiled dependencies.
+
+## Command line
+
+| Command | Result |
+| --- | --- |
+| `.\ai-usage.exe` | Open the dashboard |
+| `.\ai-usage.exe --tray` | Start the monitor without a window |
+| `.\ai-usage.exe --compact` | Open compact view |
+| `.\ai-usage.exe --once \| Out-String` | Print a 14-day report as JSON in PowerShell |
+| `.\ai-usage.exe --build-html` | Write a self-contained 30-day `usage-snapshot.html` beside the app |
+
+Exports contain private usage data. JSON includes session IDs. The HTML export shows shortened session labels, model names and spending, with the same formatting as the native dashboard. It has no scripts, raw transcripts, embedded JSON, external fonts or network dependencies. Use a current browser for the range and chart controls, monthly breakdown and session popovers. The hourly breakdown and preferences are available in the native dashboard.
+
+## Build or edit the portable source tree
+
+Use Windows x64 and current stable Rust. Install MSVC Build Tools with the Windows SDK, or the Rust GNU toolchain and MinGW-w64 with GCC and windres on PATH. The first build needs access to the public Cargo registry unless the dependencies have been cached. Dependencies and compiler tools are not bundled in the ZIP. An existing isolated toolchain under `target/build-tools` is also recognized.
 
 ```powershell
-instalar.bat   # installs pywebview/pystray/pillow, creates the shortcuts and config.json
+.\build.ps1 -Test -Package
+cargo fmt --check
+cargo clippy --locked --release --all-targets -- -D warnings
 ```
 
-- `AI Usage.lnk`: opens the window plus the tray icon.
-- `AI Usage Tray.lnk`: tray icon only. Hover it to see today's totals; click it to open the dashboard.
-- **Start with Windows**: toggle it from the tray menu or the dashboard settings. It adds a per-user `Run` registry entry, so it needs no admin rights.
+Double-clicking `empaquetar.bat` runs the first command and pauses to show the result. The script uses the locked dependencies and copies the release to the project root. With `-Package`, a running root copy stays unchanged while the new release goes into `dist/AI-Usage-Windows-x64.zip`. Quit and rerun the build to update that local copy. If you add a new module or asset, add its relative path to the source list in `build.ps1`.
 
-The tray icon carries a badge with the worst budget state: green (ok), amber (past a warning threshold), red `!` (over budget), and grey (loading, or the last refresh failed; the tooltip then shows the last good read).
+- Edit `ui/*.slint` for layout and `src/desktop.rs` for window interactions. `src/view.rs` converts report data to presentation models. `src/instance.rs` forwards launches through Windows events.
+- `src/scanner.rs`, `src/model.rs`, `src/pricing.rs` and `src/report.rs` implement parsing and accounting. Update `rates.json` and rebuild to change rates.
+- `src/worker.rs` schedules independent dashboard and tray scans. `src/tray.rs`, `src/monitor.rs`, `src/startup.rs` and `src/settings.rs` handle notifications and preferences.
+- `src/snapshot.rs` renders the report with `ui/snapshot.css`. `ui/fonts/OFL.txt` covers Geist fonts. Lucide and Feather notices are in `ui/icons/LICENSE.txt`. Slint attribution is in **About AI Usage**.
 
-## Files
+## Checks and distribution
 
-- `app.py`: native window (WebView2) and tray icon. `--tray` starts with the window hidden. `tray.py` is the same thing in tray mode.
-- `tray_icon.py`: renders the tray icon status badges. `autostart.py`: the Start with Windows registry entry.
-- `usage_server.py`: log scanner, aggregator and local HTTP API (`GET /api/usage`, `GET /api/session?source=&id=&date=`, `GET/POST /api/settings`, `POST /api/show`). The full payload includes a `months` list: estimated spend per provider for the current calendar month (`in_progress`, with `days_in_month`/`days_elapsed` and a `projected` end-of-month estimate) and the two previous ones, plus `providers`, `monthly_budgets`, `alert_thresholds` and `unknown_rate_models` (models with no known rate table, priced at the provider default). The tray uses a separate light payload (`build_tray_payload()`): today only, no trend/months scan. The scan cache (`.scan_cache.json`, v3) stores token counts only; USD is always computed at aggregate time from current rates in `pricing.py`.
-  - Providers are registered in `pricing.py:PROVIDER_REGISTRY`; each one also needs a scanner in `usage_server.py:SCANNERS`. Log roots:
-  - Antigravity logs: `%USERPROFILE%\.gemini\antigravity\brain\*\.system_generated\logs\transcript.jsonl`.
-  - Claude logs: `%USERPROFILE%\.claude\projects\**\*.jsonl`, including subagents. Requests are deduplicated by `requestId` across files.
-  - Antigravity thinking tokens are estimated from the thinking text length (about 4 characters per token).
-- `pricing.py`: the only place rates live, plus settings and budget alerts. Claude 1-hour cache writes are billed at 2x input; 5-minute writes at 1.25x.
-- `config.json` (copied from `config.example.json`): per-provider daily `budgets`, `monthly_budgets` (`0` = no monthly limit) and `alert_thresholds` (fractions of the daily budget, default `[0.8, 1.0]`). All editable from the dashboard (**Settings** button, `GET/POST /api/settings`). The tray sends one notification per provider, per threshold, per day. Clicking a session row in the dashboard shows its calls per hour and model (`GET /api/session`).
-- `check_my_usage.py` / `run_my_usage.bat`: Antigravity-only CLI report. `--with-group` needs `check_quota.py`, which is not in this repo.
-- `bench_suite.py`, `bench_runs/`, `CONCLUSIONES.md`: model benchmark and its analysis.
+`-Test` runs native Rust and headless Slint tests and checks shortcuts in a temporary folder. With `-Package` it also compares every archived file with its source and exercises the extracted executable with a temporary profile, duplicate records and directory junctions. For an independent dependency advisory check, use `cargo audit` with the RustSec cargo-audit tool installed.
 
-## Commands
+The ZIP excludes the Git database, credentials, build cache, settings, logs, shortcuts and exported reports. Transfer the original ZIP. A used app folder can contain personal data. Compare its SHA-256 with the value from the computer that built it using `Get-FileHash .\AI-Usage-Windows-x64.zip -Algorithm SHA256`. A checksum verifies a copy when the expected value comes from a trusted source. The executable is unsigned.
 
-```powershell
-python -m unittest discover -s tests       # tests (stdlib only)
-python usage_server.py --once              # print the JSON payload
-python usage_server.py --build-html        # write usage_snapshot.js so dashboard.html works offline
-python check_my_usage.py --days 14
-python bench_suite.py --models gemini-4-hydrogen:medium,gemini-4-neon:medium
-```
-
-Note: `usage_snapshot.js`, `config.json`, `.scan_cache.json` and `logs/` hold your personal usage data and are git-ignored.
-
-## Portable zip (another PC, no installer)
-
-```powershell
-python pack_portable.py   # or double-click empaquetar.bat -> AI-Usage-Telemetry.zip (source only, no personal data)
-```
-
-On the target PC: unzip and run `adaptar.bat` (validates Python, creates `config.json`, tries pip but falls back to stdlib-only, runs tests + `--once`). The full step-by-step for the local AI on that PC is in `LEEME-PORTABLE.md`. No `.exe`/installer: works without admin rights and respects corporate policy.
+The monitor ignores reparse points below the user profile in the log paths, skips individual JSONL records larger than 8 MiB and refuses to read or save a configuration above 256 KiB. Redirected folders or oversized records can therefore reduce reported totals. Use a private local folder and keep generated reports private.

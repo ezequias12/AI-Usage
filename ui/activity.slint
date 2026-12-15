@@ -1,0 +1,210 @@
+import { Theme, Label, Note, Glyph, Card, Group, Action, Hit, Provider, Heading, Progress } from "common.slint";
+import { Metric, Budget, Report, Plots } from "types.slint";
+
+component Curve inherits Rectangle {
+    in property <[float]> values;
+    in property <color> tint;
+    in property <length> inset: 0px;
+    Image {
+        width: root.width; height: root.height;
+        source: Plots.curve(root.values, root.tint, root.width, root.height, root.inset);
+    }
+}
+
+export component Metrics inherits Rectangle {
+    in property <[Metric]> items;
+    in property <bool> compact;
+    in property <length> gap: 16px;
+    private property <int> columns: compact || self.width < 510px ? 1 : self.width < 760px ? 2 : 4;
+    private property <length> size: (self.width - (columns - 1) * gap) / columns;
+    private property <length> row-height: compact ? 108px : self.width < 850px ? 115px : 132px;
+    height: compact ? row-height : (row-height + gap) * (4 / columns) - gap;
+    for metric[i] in items: Card {
+        visible: !root.compact || i == 0;
+        x: mod(i, root.columns) * (root.size + root.gap);
+        y: floor(i / root.columns) * (root.row-height + root.gap);
+        width: root.size; height: root.row-height;
+        background: i == 0 ? @linear-gradient(115deg, #1e1e35, #14141d 78%) : Theme.panel;
+        border-color: i == 0 ? #37374f : Theme.line;
+        property <color> tone: i == 0 ? Theme.accent : i == 1 ? #61b4ff : i == 2 ? Theme.agy : #c084fc;
+        property <length> pad: self.width < 260px || root.compact ? 13px : 20px;
+        Glyph {
+            x: parent.pad; y: root.row-height > 120px ? 17px : 12px;
+            source: i == 0 ? @image-url("icons/Wallet.svg") : i == 1 ? @image-url("icons/Activity.svg") : i == 2 ? @image-url("icons/ArrowDownLeft.svg") : @image-url("icons/ArrowUpRight.svg");
+            tint: parent.tone;
+        }
+        Label {
+            x: parent.pad + 25px; y: root.row-height > 120px ? 15px : 10px; height: 21px;
+            width: parent.width - self.x - 5px; font-weight: 500; text: metric.title;
+        }
+        number := Label {
+            x: parent.pad; width: min(self.preferred-width + 2px, parent.width - parent.pad * 2);
+            text: metric.value; font-weight: 600;
+            font-size: root.compact ? 30px : clamp(22px, min(parent.width * 0.118, parent.width * 1.42 / max(1, metric.value.character-count)), root.row-height < 120px ? 30px : 38px);
+            letter-spacing: -0.04 * self.font-size;
+        }
+        Curve {
+            width: max(0px, min(parent.width * 0.33, parent.width - 2 * parent.pad - number.width - 12px));
+            visible: self.width > 35px;
+            x: parent.width - self.width - parent.pad; height: 32px;
+            values: metric.trend; tint: parent.tone;
+        }
+        footer := Rectangle {
+            x: parent.pad; y: parent.height - self.height - (root.row-height > 120px ? 16px : 11px);
+            width: parent.width - parent.pad * 2; height: 19px;
+            property <color> tone: metric.direction == 1 ? Theme.claude : metric.direction == -1 ? Theme.agy : Theme.muted;
+            if metric.direction != 0: Glyph {
+                x: 0; width: 13px; tint: footer.tone;
+                source: metric.direction == 1 ? @image-url("icons/ArrowUpRight.svg") : @image-url("icons/ArrowDownLeft.svg");
+            }
+            delta := Note {
+                x: metric.direction == 0 ? 0px : 16px;
+                width: min(parent.width, self.preferred-width + 1px);
+                font-weight: 600; color: footer.tone; text: metric.delta;
+            }
+            Note {
+                x: metric.delta == "" ? 0px : delta.x + delta.width + 6px;
+                width: max(0px, parent.width - self.x);
+                text: metric.note;
+            }
+        }
+    }
+}
+
+export component Budgets inherits Card {
+    in property <[Budget]> items;
+    in property <string> date;
+    in property <bool> compact;
+    private property <length> pad: self.width < 300px || compact ? 15px : 20px;
+    Heading { x: root.pad; y: root.pad; title: "Daily budgets"; icon: @image-url("icons/Gauge.svg"); }
+    Note {
+        x: root.width - self.width - root.pad; y: root.pad; height: 24px;
+        width: min(root.width - 144px, self.preferred-width + 1px); text: root.date;
+    }
+    for item[i] in items: Rectangle {
+        x: root.pad; width: root.width - 2 * root.pad;
+        height: root.compact ? 54px : 61px;
+        y: root.height - root.pad - self.height - (root.items.length - i - 1) * ((root.height - root.pad * 2 - 32px) / root.items.length);
+        property <color> tint: item.used >= 1 ? Theme.danger : item.warning ? Theme.warn : item.source == "Claude" ? Theme.claude : Theme.agy;
+        Provider { x: 0; y: 0; width: 120px; name: item.source; }
+        Label { width: parent.width; y: 0; height: 20px; text: item.percent; horizontal-alignment: right; color: parent.tint; font-size: 14px; font-weight: 600; }
+        Progress { y: root.compact ? 24px : 28px; ratio: item.used; tint: parent.tint; }
+        Note { width: parent.width; y: parent.height - 17px; height: 17px; text: item.amount; color: Theme.secondary; }
+        Note { width: parent.width; y: parent.height - 17px; height: 17px; text: item.balance; horizontal-alignment: right; }
+    }
+}
+
+export component Chart inherits Card {
+    in property <Report> report;
+    in property <int> range;
+    in property <string> source;
+    in property <[float]> agy-series;
+    in property <[float]> claude-series;
+    in-out property <bool> area;
+    callback choose-range(int);
+    callback choose-date(string);
+    private property <length> pad: self.width < 520px ? 13px : 20px;
+    private property <bool> narrow: self.width < 430px;
+    private property <int> hover: -1;
+    changed report => { root.hover = -1; }
+    private property <int> cursor: -1;
+    private property <int> active: hover >= 0 ? hover : focus-area.has-focus ? cursor : -1;
+    Heading { x: root.pad; y: root.pad + 5px; icon: @image-url("icons/ChartColumn.svg"); title: "Daily spend"; }
+    Group {
+        x: ranges.x - self.width - 8px; y: ranges.y; width: 80px;
+        Action { x: 4px; width: 35px; height: 29px; plain: true; icon: @image-url("icons/ChartColumn.svg"); hint: "Stacked bars"; selected: !root.area; clicked => { root.area = false; } }
+        Action { x: 41px; width: 35px; height: 29px; plain: true; icon: @image-url("icons/ChartArea.svg"); hint: "Area chart"; selected: root.area; clicked => { root.area = true; } }
+    }
+    ranges := Group {
+        x: root.width - self.width - root.pad; y: root.narrow ? root.pad + 34px : root.pad;
+        width: 150px;
+        for days[i] in [7, 14, 30]: Action {
+            x: 4px + 48px * i; width: 46px; height: 29px; plain: true;
+            title: days + "d"; selected: root.range == days;
+            clicked => { root.choose-range(days); }
+        }
+    }
+    Label {
+        x: root.pad; y: ranges.y + 42px; height: 22px; font-size: 12px;
+        text: root.report.period + (root.width > 520px ? "  ·  Select a day to inspect" : "");
+        color: Theme.secondary;
+    }
+    if root.width > 355px: HorizontalLayout {
+        x: root.pad; width: parent.width - 2 * root.pad; y: ranges.y + 42px; height: 22px;
+        alignment: end; spacing: 7px;
+        if root.source != "claude": Rectangle { width: 8px; Rectangle { height: 8px; border-radius: 4px; background: Theme.agy; } }
+        if root.source != "claude": Note { text: "Antigravity"; color: Theme.secondary; }
+        if root.source != "antigravity": Rectangle { width: 8px; Rectangle { height: 8px; border-radius: 4px; background: Theme.claude; } }
+        if root.source != "antigravity": Note { text: "Claude"; color: Theme.secondary; }
+    }
+    plot := Rectangle {
+        x: root.pad + 50px; y: ranges.y + 86px;
+        width: root.width - root.pad - self.x;
+        height: root.height - self.y - root.pad - 24px;
+        property <length> step: self.width / max(1, root.report.days.length);
+        for line[i] in root.report.scale: Rectangle {
+            y: i * plot.height / 3; height: 1px; background: Theme.line;
+            Note { x: -50px; width: 49px; font-size: 11px; text: line; }
+        }
+        if root.area && root.source != "claude": Curve { values: root.agy-series; tint: Theme.agy; inset: plot.step / 2; }
+        if root.area && root.source != "antigravity": Curve { values: root.claude-series; tint: Theme.claude; inset: plot.step / 2; }
+        for day[i] in root.report.days: Rectangle {
+            x: i * plot.step; width: plot.step; border-radius: 5px;
+            background: root.active == i ? #ffffff10 : day.selected ? #8b8cf814 : transparent;
+            if day.selected: Rectangle { y: parent.height - 2px; height: 2px; background: Theme.accent; }
+            if !root.area: Rectangle {
+                width: min(36px, plot.step * 0.64);
+                height: (day.agy + day.claude) * plot.height;
+                y: plot.height - self.height; clip: true;
+                border-top-left-radius: 5px; border-top-right-radius: 5px;
+                animate height { duration: 160ms; easing: ease-out; }
+                Rectangle {
+                    y: 0; height: day.claude * plot.height;
+                    background: @linear-gradient(180deg, #ffa456, #e9832e);
+                }
+                Rectangle {
+                    y: parent.height - self.height; height: day.agy * plot.height;
+                    background: @linear-gradient(180deg, #45deca, #1bb6a4);
+                }
+            }
+            if mod(root.report.days.length - 1 - i, max(1, ceil(42px / plot.step))) == 0: Note {
+                width: 48px; height: 17px; y: plot.height + 7px;
+                text: day.label; font-size: 11px; horizontal-alignment: center;
+                color: day.selected ? #c4c4ff : Theme.muted;
+                font-weight: day.selected ? 650 : 400;
+            }
+            mouse := TouchArea {
+                height: parent.height + 24px; y: 0;
+                mouse-cursor: pointer;
+                accessible-role: button;
+                accessible-label: day.tip;
+                accessible-action-default => { root.choose-date(day.date); }
+                changed has-hover => {
+                    if self.has-hover { root.hover = i; }
+                    else if root.hover == i { root.hover = -1; }
+                }
+                clicked => { root.cursor = i; root.choose-date(day.date); }
+            }
+        }
+        if root.report.empty-chart: Note { width: parent.width; text: "No usage in this period"; horizontal-alignment: center; }
+        focus-area := FocusScope {
+            focus-gained => { root.cursor = max(0, root.report.days.length - 1); }
+            key-pressed(e) => {
+                if (e.text == Key.LeftArrow) { root.cursor = max(0, root.cursor - 1); return accept; }
+                if (e.text == Key.RightArrow) { root.cursor = min(root.report.days.length - 1, root.cursor + 1); return accept; }
+                if (e.text == Key.Escape) { root.cursor = -1; return accept; }
+                if ((e.text == Key.Return || e.text == " ") && root.cursor >= 0) { root.choose-date(root.report.days[root.cursor].date); return accept; }
+                return reject;
+            }
+        }
+        if root.active >= 0 && root.active < root.report.days.length: Rectangle {
+            x: clamp((root.active + 0.5) * plot.step - self.width / 2, -46px, plot.width - self.width);
+            y: -60px; width: min(plot.width + 46px, 280px); height: 56px;
+            border-radius: 9px; background: #202026; border-color: #42424b; border-width: 1px;
+            Note {
+                width: parent.width; text: root.report.days[root.active].tip; color: Theme.text;
+                horizontal-alignment: center; wrap: word-wrap;
+            }
+        }
+    }
+}

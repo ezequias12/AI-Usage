@@ -1,0 +1,95 @@
+import { AboutSlint } from "std-widgets.slint";
+import { Theme, Label, Note, Action, Card, Heading, Hit, ScrollPane } from "common.slint";
+import { Preferences } from "types.slint";
+
+component Field inherits Rectangle {
+    in property <string> title;
+    in property <string> placeholder;
+    in-out property <string> value <=> input.text;
+    callback enter;
+    height: 44px;
+    Label { x: 0; width: parent.width - box.width - 6px; text: root.title; wrap: word-wrap; }
+    box := Rectangle {
+        x: parent.width - self.width; width: min(144px, parent.width * 0.40); height: 34px;
+        background: Theme.base; border-width: 1px;
+        border-color: input.has-focus ? Theme.accent : #36363e; border-radius: 8px;
+        if root.value == "": Note { x: 10px; width: parent.width - 20px; horizontal-alignment: right; text: root.placeholder; }
+        input := TextInput {
+            width: parent.width - 20px; height: parent.height;
+            font-size: 13px; color: Theme.text;
+            horizontal-alignment: right; vertical-alignment: center;
+            single-line: true; selection-background-color: #5656bb;
+            accessible-label: root.title;
+            accepted => { root.enter(); }
+        }
+    }
+}
+
+component Switch inherits Rectangle {
+    in property <string> title;
+    in-out property <bool> checked;
+    height: 40px;
+    Label { x: 0; text: root.title; }
+    Rectangle {
+        x: parent.width - self.width; width: 38px; height: 22px;
+        border-radius: 11px; background: root.checked ? Theme.accent : #383840;
+        border-width: 1px; border-color: hit.keyboard ? white : transparent;
+        Rectangle {
+            width: 16px; height: 16px; border-radius: 8px; background: white;
+            x: root.checked ? 19px : 3px;
+            animate x { duration: 120ms; }
+        }
+    }
+    hit := Hit {
+        accessible-role: checkbox; accessible-checked: root.checked;
+        accessible-label: root.title;
+        clicked => { root.checked = !root.checked; }
+    }
+}
+
+export component Settings inherits Card {
+    TouchArea {}
+    in property <Preferences> initial;
+    in property <string> error;
+    callback save(Preferences);
+    callback cancel;
+    callback about;
+    function submit() {
+        root.save({
+            agy: agy.value, claude: claude.value, monthly-agy: ma.value, monthly-claude: mc.value,
+            thresholds: thresholds.value, notify: notify.checked, startup: startup.checked,
+        });
+    }
+    Heading { x: 20px; y: 17px; title: "Settings"; icon: @image-url("icons/Settings2.svg"); }
+    ScrollPane {
+        x: 10px; y: 50px; height: root.height - 144px; width: root.width - 20px;
+        content-height: 408px;
+        VerticalLayout {
+            x: 10px; y: 0; width: root.width - 40px; height: 408px; alignment: start;
+            Note { height: 22px; text: "Daily budgets in USD"; }
+            agy := Field { title: "Antigravity"; value: root.initial.agy; enter => { root.submit(); } }
+            claude := Field { title: "Claude"; value: root.initial.claude; enter => { root.submit(); } }
+            Note { height: 30px; text: "Monthly budgets in USD · Leave blank for no limit"; }
+            ma := Field { title: "Antigravity / month"; placeholder: "No limit"; value: root.initial.monthly-agy; enter => { root.submit(); } }
+            mc := Field { title: "Claude / month"; placeholder: "No limit"; value: root.initial.monthly-claude; enter => { root.submit(); } }
+            thresholds := Field { title: "Alert thresholds (% of daily budget)"; placeholder: "80, 100"; value: root.initial.thresholds; enter => { root.submit(); } }
+            notify := Switch { title: "Daily budget notifications"; checked: root.initial.notify; }
+            Note { height: 40px; wrap: word-wrap; text: "Turn off warnings and over-budget alerts. Budget bars and tray colors stay visible."; }
+            startup := Switch { title: "Start with Windows"; checked: root.initial.startup; }
+        }
+    }
+    Note { x: 20px; y: root.height - 95px; height: 36px; width: root.width - 40px; color: Theme.danger; text: root.error; wrap: word-wrap; }
+    Action { x: 15px; y: root.height - 55px; title: "About"; plain: true; width: 60px; clicked => { root.about(); } }
+    Action { x: root.width - 180px; y: root.height - 55px; title: "Cancel"; width: 76px; clicked => { root.cancel(); } }
+    Action { x: root.width - 96px; y: root.height - 55px; title: "Save"; width: 76px; ink: #101018; background: self.hovered ? #b0afff : Theme.accent; clicked => { root.submit(); } }
+}
+
+export component About inherits Card {
+    TouchArea {}
+    callback close;
+    height: 264px;
+    Label { y: 20px; height: 30px; font-size: 21px; font-weight: 650; text: "AI Usage"; horizontal-alignment: center; }
+    Note { y: 50px; height: 20px; text: "Local usage monitor for Windows"; horizontal-alignment: center; }
+    AboutSlint { y: 79px; height: 118px; width: 290px; }
+    Action { y: 208px; width: 90px; title: "Close"; clicked => { root.close(); } }
+}

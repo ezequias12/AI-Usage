@@ -1,0 +1,163 @@
+use super::*;
+use slint::{
+    LogicalPosition, Model,
+    platform::{PointerEventButton, WindowEvent},
+};
+use std::{
+    cell::RefCell,
+    rc::Rc,
+    sync::mpsc::{self, Receiver},
+};
+
+fn query(rx: &Receiver<Request>) -> (u64, Query) {
+    match rx.try_recv().unwrap() {
+        Request::Report(id, q) => (id, q),
+        _ => panic!("Expected a dashboard request"),
+    }
+}
+
+fn click(ui: &Dashboard, x: f32, y: f32) {
+    let position = LogicalPosition::new(x, y);
+    let button = PointerEventButton::Left;
+    for event in [
+        WindowEvent::PointerMoved { position },
+        WindowEvent::PointerPressed { position, button },
+        WindowEvent::PointerReleased { position, button },
+    ] {
+        ui.window().dispatch_event(event);
+    }
+}
+
+fn init() -> (tempfile::TempDir, Dashboard, Receiver<Request>) {
+    i_slint_backend_testing::init_no_event_loop();
+    let dir = tempfile::tempdir().unwrap();
+    let (tx, rx) = mpsc::channel();
+    let mut app = App::new(dir.path().join("config.json"), tx);
+    app.show(false).unwrap();
+    let ui = app.window.as_ref().unwrap().clone_strong();
+    ui.window().dispatch_event(WindowEvent::Resized {
+        size: LogicalSize::new(1280., 880.),
+    });
+    APP.set(Some(app));
+    (dir, ui, rx)
+}
+
+#[test]
+fn native_toolbar_dispatches_clicks_and_switches_chart_without_fetching() {
+    let (_dir, ui, rx) = init();
+    let (id, q) = query(&rx);
+    on_ui(|app| {
+        app.render(
+            id,
+            q.load(
+                &mut Index::new(_dir.path()),
+                &Settings::load(&app.config).unwrap(),
+            ),
+        )
+    });
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    let sink = seen.clone();
+    ui.on_action(move |action| sink.borrow_mut().push(action.to_string()));
+    for x in [948., 1016., 1101., 1159., 1195., 1230.] {
+        click(&ui, x, 38.);
+    }
+    assert_eq!(
+        *seen.borrow(),
+        [
+            "refresh", "settings", "compact", "minimize", "maximize", "close"
+        ]
+    );
+    click(&ui, 645., 265.);
+    assert!(ui.get_area());
+    assert!(rx.try_recv().is_err());
+    click(&ui, 794., 265.);
+    assert_eq!(query(&rx).1.days, 30);
+    click(&ui, 590., 38.);
+    assert_eq!(query(&rx).1.source, Some(Source::Claude));
+    APP.set(None);
+}
+
+#[test]
+fn double_selection_is_idempotent_and_out_of_order_results_are_discarded() {
+    let (dir, ui, rx) = init();
+    let _ = query(&rx);
+    let project = dir.path().join(".claude/projects/P");
+    std::fs::create_dir_all(&project).unwrap();
+    let log = serde_json::json!({"type":"assistant","timestamp":Local::now().to_rfc3339(),
+        "sessionId":"second","message":{"model":"claude-opus-5-5","usage":{"input_tokens":5000}}});
+    std::fs::write(project.join("log.jsonl"), log.to_string()).unwrap();
+    let mut index = Index::new(dir.path());
+    let settings = Settings::load(&dir.path().join("config.json")).unwrap();
+    ui.invoke_session("Claude".into(), "first".into());
+    let (stale, _) = query(&rx);
+    for _ in 0..2 {
+        ui.invoke_session("Claude".into(), "second".into());
+    }
+    let (current, q) = query(&rx);
+    assert!(rx.try_recv().is_err());
+    on_ui(|app| {
+        app.render(current, q.load(&mut index, &settings));
+        app.render(stale, Err("stale".into()));
+        app.load();
+    });
+    assert_eq!(ui.get_selection(), "Claude/second");
+    assert_eq!(ui.get_detail_rows().row_count(), 1);
+    assert!(ui.get_error().is_empty());
+    assert_eq!(query(&rx).1, q);
+    let day = Local::now().date_naive().pred_opt().unwrap();
+    ui.invoke_choose_date(day.to_string().into());
+    let (_, q) = query(&rx);
+    assert_eq!(q.date, Some(day));
+    assert!(q.session.is_none());
+    assert!(ui.get_selection().is_empty());
+    APP.set(None);
+}
+
+#[test]
+fn compact_temporarily_shows_unfiltered_today_and_close_drops_the_window() {
+    let (_dir, ui, rx) = init();
+    let _ = query(&rx);
+    ui.invoke_choose_source("antigravity".into());
+    let (_, original) = query(&rx);
+    on_ui(|app| app.show(true).unwrap());
+    assert_eq!(query(&rx).1, Query::default());
+    assert!(ui.get_compact());
+    on_ui(|app| app.show(false).unwrap());
+    assert_eq!(query(&rx).1, original);
+    assert!(!ui.get_compact());
+    on_ui(|app| {
+        app.close();
+        assert!(app.window.is_none());
+    });
+    assert!(matches!(rx.try_recv(), Ok(Request::Closed)));
+    APP.set(None);
+}
+
+#[test]
+fn refresh_preference_and_muted_alerts_survive_reopening_without_changing_startup() {
+    let (dir, ui, _rx) = init();
+    let path = dir.path().join("config.json");
+    ui.invoke_auto(15);
+    let prefs = view::preferences(&Settings::load(&path).unwrap(), false);
+    ui.set_prefs(prefs.clone());
+    ui.set_settings_open(true);
+    ui.invoke_save(Preferences {
+        thresholds: "bad".into(),
+        ..prefs.clone()
+    });
+    assert!(ui.get_settings_open());
+    assert!(!ui.get_settings_error().is_empty());
+    ui.invoke_save(Preferences {
+        notify: false,
+        thresholds: "90, 100".into(),
+        monthly_claude: "12.5".into(),
+        ..prefs
+    });
+    assert!(!ui.get_settings_open());
+    let saved = Settings::load(&path).unwrap();
+    assert!(!saved.daily_notifications);
+    assert_eq!(saved.alert_thresholds, [0.9, 1.]);
+    assert_eq!(saved.monthly_budgets.claude, 12.5);
+    assert_eq!(settings::refresh_seconds(&path), 15);
+    APP.set(None);
+}

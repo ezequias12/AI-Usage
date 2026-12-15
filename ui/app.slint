@@ -1,0 +1,226 @@
+import "fonts/geist.ttf";
+import "fonts/geist-mono.ttf";
+import { Palette } from "std-widgets.slint";
+import { Theme, Label, Note, Action, Card, ScrollPane } from "common.slint";
+import { Report, UsageRow, Preferences } from "types.slint";
+import { Metrics, Chart, Budgets } from "activity.slint";
+import { Month, Table } from "details.slint";
+import { Header } from "header.slint";
+import { Settings, About } from "preferences.slint";
+export { Plots, Metric, Day, Budget, Summary, MonthRow, UsageRow, Report, Preferences } from "types.slint";
+
+component ResizeHandle inherits TouchArea {
+    in property <string> direction;
+    callback resize(string);
+    pointer-event(e) => {
+        if e.kind == PointerEventKind.down && e.button == PointerEventButton.left { root.resize(root.direction); }
+    }
+}
+
+export component Dashboard inherits Window {
+    title: "AI Usage Telemetry";
+    icon: @image-url("icons/logo.svg");
+    background: Theme.base;
+    no-frame: true;
+    preferred-width: 1280px; preferred-height: 880px;
+    min-width: 360px; min-height: 492px;
+    default-font-family: "Geist"; default-font-size: 14px;
+    init => { Palette.color-scheme = ColorScheme.dark; }
+    in property <Report> report;
+    in property <[float]> agy-series;
+    in property <[float]> claude-series;
+    in property <string> source: "all";
+    in property <int> range: 14;
+    in property <bool> compact;
+    in property <bool> busy;
+
+    in property <string> error;
+    in property <int> interval: 30;
+    in property <string> selection;
+    in property <string> detail-title;
+    in property <[UsageRow]> detail-rows;
+    in property <Preferences> prefs;
+    in property <string> settings-error;
+    in-out property <bool> settings-open;
+    in-out property <bool> about-open;
+    in-out property <bool> area;
+    private property <bool> menu;
+    private property <bool> modal: settings-open || about-open;
+    callback action(string);
+    callback choose-source(string);
+    callback choose-date(string);
+    callback choose-range(int);
+    callback auto(int);
+    callback session(string, string);
+    callback save(Preferences);
+    callback resize(string);
+    private property <length> gap: compact || self.width < 840px ? 12px : 16px;
+    private property <length> pad: compact ? 14px : max(16px, self.width * 0.025, (self.width - 1558px) / 2);
+    private property <length> frame: self.width - 2 * pad;
+    private property <string> date: report.today ? "Today" : report.date;
+    private property <bool> historical: !report.today && report.date != "" && !compact;
+    private property <bool> ready: report.metrics.length > 0;
+    public function reset-scroll() { pane.scroll-to(0px); }
+    public function show-session() {
+        pane.scroll-to(body.y + details.y + detail.y - 10px);
+    }
+    public function dismiss() {
+        if root.about-open { root.about-open = false; }
+        else if root.settings-open { root.settings-open = false; }
+        else if root.menu { root.menu = false; }
+        else if root.selection != "" { root.action("clear-session"); }
+    }
+    forward-focus: keyboard;
+    keyboard := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Escape { root.dismiss(); return accept; }
+            if !root.modal {
+                if event.text == Key.PageDown { pane.scroll-to(-pane.offset + pane.height * 0.85); return accept; }
+                if event.text == Key.PageUp { pane.scroll-to(-pane.offset - pane.height * 0.85); return accept; }
+                if event.text == Key.Home { root.reset-scroll(); return accept; }
+                if event.text == Key.End { pane.scroll-to(pane.content-height); return accept; }
+            }
+            return reject;
+        }
+        pane := ScrollPane {
+
+            y: top.height; height: root.height - self.y;
+            content-height: body.y + body.height + 20px;
+            if root.error != "": Card {
+                x: root.pad; width: root.frame; y: 0; height: 58px;
+                Label { x: 14px; width: parent.width - 100px; wrap: word-wrap; text: root.error; color: Theme.danger; }
+                Action { width: 64px; x: parent.width - 78px; title: "Retry"; clicked => { root.action("refresh"); } }
+            }
+            if !root.ready && root.error == "": Card {
+                x: root.pad; width: root.frame; y: 0; height: 140px;
+                Label { width: parent.width; text: "Reading local usage…"; horizontal-alignment: center; color: Theme.secondary; }
+            }
+            body := Rectangle {
+                x: root.pad; width: root.frame; y: root.error == "" ? 0px : 70px;
+                visible: root.ready;
+                height: root.compact ? expand.y + expand.height : footer.y + footer.height;
+                if root.historical: Card {
+                    y: 0; height: 50px;
+                    Label { x: 14px; width: parent.width - 120px; text: "Viewing " + root.report.date + (root.width > 600px ? " · Compared with current budgets" : ""); color: Theme.secondary; }
+                    Action { x: parent.width - 95px; width: 85px; title: "Today"; clicked => { root.choose-date(""); } }
+                }
+                if root.report.unknown != "" && !root.compact: Note {
+                    y: root.historical ? 50px + root.gap : 0px; height: 32px;
+                    text: root.report.unknown; color: Theme.warn; wrap: word-wrap;
+                }
+                metrics := Metrics {
+                    y: (root.historical ? 50px + root.gap : 0px) + (root.report.unknown != "" && !root.compact ? 42px : 0px);
+                    items: root.report.metrics; compact: root.compact; gap: root.gap;
+                }
+                activity := Rectangle {
+                    y: metrics.y + metrics.height + root.gap;
+                    property <bool> stacked: root.width < 800px;
+                    property <length> chart-height: root.compact ? 0px : self.width < 430px ? 310px : 281px;
+                    height: budgets.y + budgets.height;
+                    if !root.compact: Chart {
+                        x: 0; y: 0;
+                        width: activity.stacked ? activity.width : activity.width - budgets.width - root.gap;
+                        height: activity.chart-height;
+                        report: root.report; range: root.range; source: root.source;
+                        area <=> root.area;
+                        agy-series: root.agy-series; claude-series: root.claude-series;
+                        choose-range(n) => { root.choose-range(n); }
+                        choose-date(d) => { root.choose-date(d); }
+                    }
+                    budgets := Budgets {
+                        width: activity.stacked || root.compact ? activity.width : max(254px, (activity.width - root.gap) / 3.1);
+                        x: activity.width - self.width;
+                        y: activity.stacked && !root.compact ? activity.chart-height + root.gap : 0px;
+                        height: root.compact ? 201px : activity.stacked ? 228px : activity.chart-height;
+                        items: root.report.budgets; date: root.date; compact: root.compact;
+                    }
+                }
+                if root.compact: Label {
+                    y: activity.y + activity.height + 12px; height: 26px;
+                    text: root.report.compact-counts; horizontal-alignment: center; color: Theme.secondary;
+                }
+                expand := Action {
+                    visible: root.compact; y: activity.y + activity.height + 50px; width: parent.width;
+                    icon: @image-url("icons/Maximize2.svg"); title: "Expand dashboard";
+                    ink: #cbcaff; background: self.hovered ? #292945 : #1e1e35;
+                    clicked => { root.action("expand"); }
+                }
+                month := Month {
+                    visible: !root.compact; y: activity.y + activity.height + root.gap; report: root.report;
+                }
+                details := Rectangle {
+                    visible: !root.compact;
+                    y: month.y + month.height + root.gap;
+                    property <bool> stacked: root.width < 1130px;
+                    property <length> column-width: stacked ? self.width : (self.width - root.gap) / 2;
+                    property <length> bottom: max(models.height, sessions.y + sessions.height);
+                    height: root.report.empty != "" ? 98px : root.selection == "" ? self.bottom : detail.y + detail.height;
+                    if root.report.empty != "": Card {
+                        Label { text: root.report.empty; y: 12px; height: 24px; color: Theme.secondary; horizontal-alignment: center; }
+                        Action { y: 46px; width: 156px; title: root.source == "all" ? "Refresh" : "Show all providers"; clicked => { if root.source == "all" { root.action("refresh"); } else { root.choose-source("all"); } } }
+                    }
+                    models := Table {
+                        visible: root.report.empty == ""; x: 0; y: 0; width: details.column-width; rows: root.report.models; date: root.date;
+                    }
+                    sessions := Table {
+                        visible: root.report.empty == ""; x: details.width - self.width; y: details.stacked ? models.height + root.gap : 0px;
+                        width: details.column-width; rows: root.report.sessions; date: root.date; sessions: true;
+                        selection: root.selection; select(source, id) => { root.session(source, id); }
+                    }
+                    detail := Table {
+                        visible: root.selection != ""; y: details.bottom + root.gap; detail: true;
+                        rows: root.detail-rows; title: root.detail-title; close => { root.action("clear-session"); }
+                    }
+                }
+                footer := Note {
+                    visible: !root.compact; y: details.y + details.height + root.gap; height: 44px;
+                    text: "Estimated costs in USD · Based on local transcripts and reference rates · Antigravity thinking tokens are estimated.";
+                    horizontal-alignment: center; wrap: word-wrap;
+                }
+            }
+        }
+        if root.menu: TouchArea { clicked => { root.menu = false; } }
+        top := Header {
+
+            y: 0; pad: root.pad;
+            status: root.error != "" ? "Refresh failed" : root.busy ? "Reading…" : "Live · updated " + root.report.updated;
+            failed: root.error != ""; busy: root.busy; compact: root.compact; interval: root.interval;
+            source: root.source; maximized: root.maximized; menu <=> root.menu;
+            action(a) => { root.menu = false; root.action(a); }
+            auto(n) => { root.auto(n); }
+            choose-source(s) => { root.choose-source(s); }
+        }
+        if root.modal: Rectangle {
+            background: #0009;
+            TouchArea { clicked => { root.dismiss(); } }
+        }
+        if root.settings-open: Settings {
+
+            width: min(470px, root.width - 24px); height: min(554px, root.height - 20px);
+            initial: root.prefs; error: root.settings-error;
+            cancel => { root.settings-open = false; }
+            about => { root.about-open = true; }
+            save(p) => { root.save(p); }
+        }
+        if root.about-open: Rectangle {
+            background: #0009;
+            TouchArea { clicked => { root.about-open = false; } }
+            About { width: min(360px, root.width - 24px); close => { root.about-open = false; } }
+        }
+    }
+    if !root.maximized: Rectangle {
+        for dir[i] in ["w","e"]: ResizeHandle {
+            x: i * (parent.width - self.width); width: 5px; direction: dir; mouse-cursor: ew-resize;
+            resize(d) => { root.resize(d); }
+        }
+        for dir[i] in ["n","s"]: ResizeHandle {
+            y: i * (parent.height - self.height); height: 5px; direction: dir; mouse-cursor: ns-resize;
+            resize(d) => { root.resize(d); }
+        }
+        for dir[i] in ["nw", "ne", "sw", "se"]: ResizeHandle {
+            x: mod(i,2) * (parent.width - self.width); y: floor(i / 2) * (parent.height - self.height);
+            width: 10px; height: 10px; direction: dir; mouse-cursor: i == 0 || i == 3 ? nwse-resize : nesw-resize;
+            resize(d) => { root.resize(d); }
+        }
+    }
+}

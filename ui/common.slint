@@ -1,0 +1,197 @@
+export global Theme {
+    out property <color> base: #09090b;
+    out property <color> panel: #121214;
+    out property <color> line: #27272a;
+    out property <color> text: #fafafa;
+    out property <color> muted: #a1a1aa;
+    out property <color> secondary: #b7b7c1;
+    out property <color> accent: #8b8cf8;
+    out property <color> agy: #2dd4bf;
+    out property <color> claude: #fb923c;
+    out property <color> good: #34d399;
+    out property <color> warn: #fbbf24;
+    out property <color> danger: #f87171;
+}
+
+export component Label inherits Text {
+    color: Theme.text;
+    font-size: 13px;
+    vertical-alignment: center;
+    overflow: elide;
+}
+
+export component Note inherits Label {
+    color: Theme.muted;
+    font-size: 12px;
+}
+
+export component Card inherits Rectangle {
+    border-radius: 16px;
+    border-width: 1px;
+    border-color: Theme.line;
+    background: Theme.panel;
+}
+
+export component Group inherits Rectangle {
+    height: 37px;
+    background: #0d0d10;
+    border-radius: 11px;
+    border-width: 1px;
+    border-color: Theme.line;
+}
+
+export component Glyph inherits Image {
+    in property <color> tint: Theme.secondary;
+    width: 17px;
+    height: self.width;
+    colorize: tint;
+    image-fit: contain;
+}
+
+export component Heading inherits Rectangle {
+    in property <image> icon;
+    in property <string> title;
+    in property <string> caption;
+    height: 24px;
+    Glyph { x: 0; source: root.icon; }
+    HorizontalLayout {
+        x: 25px; spacing: 8px; alignment: start;
+        Label {
+            text: root.title;
+            font-size: 16px; font-weight: 600; letter-spacing: -0.35px;
+        }
+        Note { text: root.caption; }
+    }
+}
+
+export component Hit inherits FocusScope {
+    callback clicked;
+    out property <bool> hovered: touch.has-hover;
+    out property <bool> pressed: touch.pressed;
+    out property <bool> keyboard: self.has-focus && !touch.has-hover;
+    accessible-role: button;
+    accessible-action-default => { root.clicked(); }
+    key-pressed(event) => {
+        if (event.text == Key.Return || event.text == " ") {
+            if (!event.repeat) { root.clicked(); }
+            return accept;
+        }
+        return reject;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.focus(); root.clicked(); }
+    }
+}
+
+export component Action inherits Rectangle {
+    in property <string> title;
+    in property <string> hint: title;
+    in property <image> icon;
+    in property <color> icon-color: ink;
+    in property <bool> selected;
+    in property <bool> plain;
+    in property <bool> danger;
+    in property <color> ink: selected || hit.hovered ? white : plain ? Theme.secondary : #e4e4e7;
+    callback clicked <=> hit.clicked;
+    out property <bool> hovered: hit.hovered;
+    width: 36px; height: 36px;
+    border-radius: plain ? 7px : 9px;
+    background: hit.hovered && danger ? #bf3447 : hit.pressed ? #393941 : selected ? #28282e : hit.hovered ? #232328 : plain ? transparent : Theme.panel;
+    border-color: hit.keyboard ? Theme.accent : selected ? #37373e : plain ? transparent : hit.hovered ? #45454f : #313137;
+    border-width: 1px;
+    animate background { duration: 110ms; }
+    HorizontalLayout {
+        alignment: center; spacing: 6px;
+        if root.icon.width > 0: Rectangle { width: 17px; Glyph { source: root.icon; tint: root.icon-color; } }
+        if root.title != "": Label { text: root.title; color: root.ink; font-weight: root.selected ? 600 : 500; }
+    }
+    hit := Hit { accessible-label: root.hint; }
+}
+
+export component Provider inherits Rectangle {
+    in property <string> name;
+    in property <bool> small;
+    in property <bool> colored;
+    private property <color> tint: name == "Claude" ? Theme.claude : Theme.agy;
+    height: 20px;
+    Glyph {
+        x: 0;
+        source: root.name == "Claude" ? @image-url("icons/claude.svg") : @image-url("icons/agy.svg");
+        tint: root.tint; width: root.small ? 14px : 17px;
+    }
+    Label {
+        x: root.small ? 19px : 24px;
+        width: parent.width - self.x;
+        text: root.name;
+        font-size: root.small ? 12px : 14px; font-weight: root.small ? 500 : 600;
+        color: root.colored ? root.tint : Theme.text;
+    }
+}
+
+export component Progress inherits Rectangle {
+    in property <float> ratio;
+    in property <color> tint;
+    height: 7px; border-radius: 4px; background: #28282e;
+    Rectangle {
+        x: 0; width: parent.width * clamp(root.ratio, 0, 1);
+        border-radius: 4px; background: root.tint;
+        animate width { duration: 180ms; easing: ease-out; }
+    }
+}
+
+export component ScrollPane inherits Rectangle {
+    in property <length> content-height;
+    in property <length> content-width: self.width;
+    in-out property <length> offset <=> view.content-y;
+    public function scroll-to(y: length) {
+        view.content-y = clamp(-y, min(0px, root.height - root.content-height), 0px);
+    }
+    changed content-height => { scroll-to(-view.content-y); }
+    changed height => { scroll-to(-view.content-y); }
+    clip: true;
+    view := Flickable {
+        content-height: max(root.content-height, self.height);
+        content-width: max(root.content-width, self.width);
+
+        @children
+    }
+    if root.content-height > root.height: Rectangle {
+        x: parent.width - 12px; width: 12px;
+        thumb := Rectangle {
+            width: 6px; border-radius: 3px;
+            height: max(36px, parent.height * (parent.height / root.content-height));
+            y: -root.offset * ((parent.height - self.height) / (root.content-height - parent.height));
+            background: drag.pressed ? Theme.accent : drag.has-hover ? #636377 : #41414d;
+        }
+        drag := TouchArea {
+            property <length> initial;
+            function slide() {
+                root.scroll-to(self.initial + (self.mouse-y - self.pressed-y) * ((root.content-height - root.height) / max(1px, root.height - thumb.height)));
+            }
+            pointer-event(e) => {
+                if (e.kind == PointerEventKind.down) {
+                    if (self.mouse-y < thumb.y || self.mouse-y > thumb.y + thumb.height) {
+                        root.scroll-to(self.mouse-y * (root.content-height / self.height) - root.height / 2);
+                    }
+                    self.initial = -root.offset;
+                }
+            }
+            moved => { if self.pressed { self.slide(); } }
+        }
+    }
+    if root.content-width > root.width: Rectangle {
+        y: parent.height - 10px; height: 10px;
+        Rectangle {
+            height: 5px; border-radius: 3px;
+            width: parent.width * (parent.width / root.content-width);
+            x: -view.content-x * (parent.width / root.content-width);
+            background: hor.pressed ? Theme.accent : hor.has-hover ? #636377 : #41414d;
+        }
+        hor := TouchArea {
+            property <length> start;
+            pointer-event(e) => { if (e.kind == PointerEventKind.down) { self.start = view.content-x; } }
+            moved => { if self.pressed { view.content-x = clamp(self.start - (self.mouse-x - self.pressed-x) * (root.content-width / self.width), self.width - root.content-width, 0px); } }
+        }
+    }
+}

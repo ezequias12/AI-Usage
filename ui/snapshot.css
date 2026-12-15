@@ -1,0 +1,105 @@
+* { box-sizing: border-box }
+:root {
+    color-scheme: dark;
+    --ink: #fafafa; --muted: #a1a1aa; --violet: #a5a4ff;
+    --edge: #2a2a2e; --card: #121215; --green: #2dd4bf; --orange: #fb923c;
+    font: 14px/1.45 Geist, "Segoe UI", sans-serif; color: var(--ink); background: #09090b;
+    font-variant-numeric: tabular-nums;
+}
+body { margin: 0 }
+main { max-width: 1520px; margin: auto; padding: 24px 3vw; display: grid; gap: 16px }
+main > *, section, .summary div { min-width: 0 }
+header, .budgets small { display: flex; align-items: center; justify-content: space-between; gap: 10px }
+header { flex-wrap: wrap }
+h1, h2 { margin: 0; color: var(--ink); letter-spacing: -.03em }
+h1 { font-size: 21px }
+h1::before { content: "▥"; background: linear-gradient(145deg,#b5afff,#6766e6); padding: 2px 7px; border-radius: 10px; margin-right: 12px }
+h2 { font-size: 16px }
+small, header, footer, p, th { font-size: 13px; color: var(--muted); font-weight: 400 }
+small { display: block }
+h2 small { display: inline; margin-left: 8px; letter-spacing: normal }
+i, em { font-style: normal }
+strong, b { color: var(--ink) }
+strong { display: block; font-size: 23px; letter-spacing: -.04em }
+section { background: var(--card); padding: 18px 20px; border: 1px solid var(--edge); border-radius: 16px }
+.metrics, .activity, .summary, .tables { display: grid; gap: 16px }
+.metrics { grid-template-columns: repeat(4,1fr) }
+.metrics section { --tint: #9292ff }
+.metrics section:first-child { background: linear-gradient(130deg,#1d1d30,#15151e); border-color: #383854 }
+.metrics section:nth-child(2) { --tint: #58b8ff }
+.metrics section:nth-child(3) { --tint: var(--green) }
+.metrics section:nth-child(4) { --tint: #c084fc }
+.metrics h2 { font-size: 14px; font-weight: 500 }
+.metrics strong { font-size: clamp(25px,2.5vw,40px); margin: 5px 0; line-height: 1.35 }
+.metrics i { color: var(--tint); margin-right: 4px }
+.areas svg { position: absolute; inset: 0; width: 100%; height: 100% }
+.spark { height: 34px; width: 36%; float: right; margin-top: 12px; color: var(--tint) }
+polyline { stroke: currentColor; stroke-width: 1.8; fill: none; stroke-linejoin: round }
+polygon { fill: currentColor; opacity: .13 }
+.activity { grid-template-columns: 2.1fr 1fr }
+.chart h2 { margin-right: auto }
+.areas, .period, .bar-col em { display: none }
+.chart:has(#d7:checked) .p7, .chart:has(#d14:checked) .p14, .chart:has(#d30:checked) .p30,
+.chart:has(#area:checked) .areas { display: block }
+.chart:has(#area:checked) .bar-col span { opacity: 0 }
+.controls { display: flex; gap: 2px; background: #0b0b0d; padding: 3px; border: 1px solid var(--edge); border-radius: 10px }
+.controls label { padding: 4px 11px; border-radius: 6px; cursor: pointer; position: relative }
+label:has(:checked), .controls label:hover { color: var(--ink); background: var(--edge) }
+label:has(:focus-visible), :focus-visible { outline: 2px solid var(--violet) }
+input { position: absolute; opacity: 0; width: 100%; height: 100%; inset: 0; margin: 0; cursor: pointer }
+.agy, .Antigravity { color: var(--green) }
+.claude, .Claude, .warn { color: var(--orange) }
+.danger { color: #ff7272 }
+.key, .budgets i, .close { float: right }
+.key i { margin-left: 10px }
+.scale { position: absolute; inset: -8px auto -8px -56px; display: flex; flex-direction: column; justify-content: space-between;
+    font: 11px/16px Mono, monospace; color: var(--muted) }
+.plot { margin: 22px 0 26px 56px; height: 134px; display: flex; position: relative; border-bottom: 1px solid var(--edge);
+    background: linear-gradient(var(--edge) 1px,transparent 1px) 0 0 / 100% 33.333% }
+.areas { position: absolute; inset-block: 0 }
+.bar-col { display: flex; flex: 1; justify-content: flex-end; align-items: center; flex-direction: column; position: relative; min-width: 0 }
+.bar-col:has(:checked), .bar-col:hover { background: #9490ff17; border-bottom: 2px solid var(--violet) }
+.bar-col small { position: absolute; bottom: -24px; font: 11px Mono, monospace; white-space: nowrap }
+.bar-col span { width: min(65%,38px); background: currentColor }
+.bar-col span:first-of-type { border-radius: 5px 5px 0 0 }
+.bar-col em { position: absolute; pointer-events: none; z-index: 1; top: -26px; padding: 10px;
+    white-space: pre; font-size: 12px; background: #202024; border: 1px solid #47474f; border-radius: 8px }
+.bar-col:is(:hover,:focus-within) em { display: block }
+.bar-col:nth-child(-n+6) em { left: 0 }
+.bar-col:nth-last-child(-n+5) em { right: 0; left: auto }
+.budgets { display: grid; align-content: space-between; gap: 24px }
+.track { border-radius: 8px; background: var(--edge); overflow: hidden; margin: 8px 0 }
+.track div { height: 7px; background: currentColor }
+.summary { grid-template-columns: repeat(3,1fr); margin: 14px 0 }
+.summary div + div { border-left: 1px solid var(--edge); padding-left: 20px }
+.tables { grid-template-columns: 1fr 1fr }
+.tables > section, details { overflow-x: auto }
+table { width: 100%; font-size: 13px; margin-top: 12px; border-collapse: collapse }
+td, th { text-align: right; padding: 10px 6px; border-bottom: 1px solid var(--edge) }
+td { font-family: Mono, monospace }
+:is(td,th):first-child, .tables :is(td,th):nth-child(2) { font-family: Geist,sans-serif; text-align: left }
+.tables :is(td,th):not(:nth-child(2)) { white-space: nowrap }
+.tables td:nth-child(2) { min-width: 95px; overflow-wrap: anywhere }
+button, summary { padding: 0; border: 0; background: none; color: var(--violet); cursor: pointer; font: inherit; text-align: left }
+button:hover, summary:hover { color: var(--ink) }
+[popover] { width: min(460px,90vw); overflow-wrap: anywhere; color: var(--ink) }
+[popover]::backdrop { background: #0008 }
+.close { padding: 0 8px; font-size: 20px }
+footer { text-align: center }
+.warn { overflow-wrap: anywhere }
+@media(max-width:1150px) {
+    .metrics { grid-template-columns: 1fr 1fr }
+    .activity, .tables { grid-template-columns: 1fr }
+}
+@media(max-width:680px) {
+    .metrics, .summary { grid-template-columns: 1fr }
+    .summary div + div { border: 0; padding: 0 }
+    .chart h2 { flex-basis: 100% }
+    .key { display: block; float: none; margin-top: 4px }
+    .bar-col:nth-child(odd) small, .p30 small { display: none }
+    .bar-col em { width: 150px; white-space: pre-line }
+}
+@media print {
+    :root { print-color-adjust: exact }
+    section { break-inside: avoid }
+}

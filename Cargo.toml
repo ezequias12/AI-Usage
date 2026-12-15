@@ -1,0 +1,39 @@
+[package]
+name = "ai-usage"
+version = "1.0.0"
+edition = "2024"
+description = "Local usage monitor for Claude Code and Antigravity"
+publish = false
+
+[build-dependencies]
+slint-build = "=1.19.1"
+winresource = "0.1"
+
+[dependencies]
+base64 = "0.23"
+chrono = { version = "0.4", features = ["serde"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+image = { version = "0.25", default-features = false, features = ["ico"] }
+slint = { version = "=1.19.1", default-features = false, features = [
+    "std", "unstable-winit-030", "renderer-software", "software-renderer-path",
+    "compat-1-18", "accessibility"
+] }
+tray-icon = { version = "0.27", default-features = false }
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Threading"
+] }
+winrt-toast-reborn = "0.3"
+tempfile = "3"
+winreg = "0.56"
+
+[dev-dependencies]
+i-slint-backend-testing = "=1.19.1"
+
+[profile.release]
+strip = true
+debug = false
+opt-level = "s"
+
+[profile.dev]
+debug = 0
