@@ -209,7 +209,13 @@ mod tests {
         let mut change = json!(s);
         change["budgets"]["antigravity"] = json!(0);
         s.apply(serde_json::from_value(change).unwrap()).unwrap();
-        assert_eq!(s.budgets, Providers { antigravity: 0., claude: 0. });
+        assert_eq!(
+            s.budgets,
+            Providers {
+                antigravity: 0.,
+                claude: 0.
+            }
+        );
         s.save(&path).unwrap();
         assert_eq!(Settings::load(&path).unwrap().budgets.antigravity, 0.);
     }

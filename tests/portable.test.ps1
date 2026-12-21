@@ -12,10 +12,10 @@ if (((Get-Content -LiteralPath "$archive.sha256") -split ' ')[0] -ne (Get-FileHa
     throw "Archive hash mismatch."
 }
 
-function Invoke-Report([string]$Mode) {
+function Invoke-Report([string]$Mode, [string]$Folder = $out) {
     $output = Join-Path $temp "report.txt"
     $errors = Join-Path $temp "errors.txt"
-    $p = Start-Process -FilePath "$out\ai-usage.exe" -WorkingDirectory $temp -ArgumentList $Mode -PassThru -Wait -WindowStyle Hidden -RedirectStandardOutput $output -RedirectStandardError $errors
+    $p = Start-Process -FilePath "$Folder\ai-usage.exe" -WorkingDirectory $temp -ArgumentList $Mode -PassThru -Wait -WindowStyle Hidden -RedirectStandardOutput $output -RedirectStandardError $errors
     if ($p.ExitCode) { throw "$Mode failed. $(Get-Content -LiteralPath $errors -Raw)" }
     Get-Content -LiteralPath $output -Encoding UTF8 -Raw
 }
@@ -33,7 +33,7 @@ try {
     try {
         $names = @($zip.Entries.FullName)
         foreach ($name in $names) {
-            if ($name -cnotmatch '^(\.gitignore|ai-usage\.exe|app_icon\.ico|Cargo\.(toml|lock)|build\.rs|rates\.json|config\.example\.json|README\.md|LEEME-PORTABLE\.md|(empaquetar|instalar|start_dashboard)\.bat|(build|install)\.ps1|src/[a-z_]+\.rs|tests/[a-z]+\.test\.ps1|ui/([a-z]+\.slint|snapshot\.css|fonts/(geist(-mono)?\.(ttf|woff2)|OFL\.txt)|icons/([A-Za-z0-9]+\.svg|LICENSE\.txt)))$') {
+            if ($name -cnotmatch '^(\.gitignore|ai-usage\.exe|app_icon\.ico|Cargo\.(toml|lock)|build\.rs|rates\.json|config\.example\.json|README\.md|LEEME-PORTABLE\.md|LEEME\.txt|(empaquetar|instalar|start_dashboard)\.bat|(build|install)\.ps1|src/[a-z_]+\.rs|tests/[a-z]+\.test\.ps1|ui/([a-z]+\.slint|snapshot\.css|fonts/(geist(-mono)?\.(ttf|woff2)|OFL\.txt)|icons/([A-Za-z0-9]+\.svg|LICENSE\.txt)))$') {
                 throw "Unexpected path in package: $name"
             }
         }
@@ -50,7 +50,7 @@ try {
         }
     }
     $required = @("ai-usage.exe",".gitignore","Cargo.toml","Cargo.lock","build.rs","build.ps1","rates.json",
-        "README.md","LEEME-PORTABLE.md","app_icon.ico","config.example.json","install.ps1","instalar.bat","empaquetar.bat","start_dashboard.bat")
+        "README.md","LEEME-PORTABLE.md","LEEME.txt","app_icon.ico","config.example.json","install.ps1","instalar.bat","empaquetar.bat","start_dashboard.bat")
     foreach ($dir in @("src","ui","tests")) {
         $required += Get-ChildItem -LiteralPath (Join-Path $root $dir) -Recurse -File |
             Where-Object Extension -in ".rs",".slint",".ps1",".css",".svg",".ttf",".woff2",".txt" |
@@ -58,6 +58,27 @@ try {
     }
     $diff = Compare-Object -ReferenceObject $required -DifferenceObject $names -CaseSensitive
     if ($diff) { throw "Source manifest out of date: $($diff.InputObject)" }
+
+    # The archive for end users must work with nothing but its own files.
+    $light = Join-Path $root "dist\AI-Usage-Portable.zip"
+    if (((Get-Content -LiteralPath "$light.sha256") -split ' ')[0] -ne (Get-FileHash -LiteralPath $light).Hash) {
+        throw "Portable archive hash mismatch."
+    }
+    $user = Join-Path $temp "Portable"
+    [IO.Compression.ZipFile]::ExtractToDirectory($light, $user)
+    $expected = @{
+        "ai-usage.exe" = $Release
+        "LEEME.txt" = "$root\LEEME.txt"
+        "licencias\Geist-OFL.txt" = "$root\ui\fonts\OFL.txt"
+        "licencias\Iconos.txt" = "$root\ui\icons\LICENSE.txt"
+    }
+    $found = @(Get-ChildItem -LiteralPath $user -Recurse -File | ForEach-Object { $_.FullName.Substring($user.Length+1) })
+    if (Compare-Object @($expected.Keys) $found -CaseSensitive) { throw "Unexpected portable contents: $found" }
+    foreach ($name in $found) {
+        if ((Get-FileHash -LiteralPath $expected[$name]).Hash -ne (Get-FileHash -LiteralPath (Join-Path $user $name)).Hash) {
+            throw "Incorrect portable content: $name"
+        }
+    }
 
     $env:USERPROFILE = $temp
     $env:HOME = $temp
@@ -88,6 +109,13 @@ try {
         if ($report.target_day.calls -ne 1 -or $report.target_day.est_usd -ne 0.4 -or $report.budgets.claude -ne 7) {
             throw "Unexpected usage or a junction escaped the log directory."
         }
+        # No config.json, sources or developer tools on PATH.
+        $previousPath = $env:PATH
+        try {
+            $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+            $report = Invoke-Report "--once" $user | ConvertFrom-Json
+        } finally { $env:PATH = $previousPath }
+        if ($report.target_day.est_usd -ne 0.4 -or $report.budgets.claude -ne 4.5) { throw "Portable executable failed." }
         Invoke-Report "--build-html" | Out-Null
     } finally {
         foreach ($link in $links) {

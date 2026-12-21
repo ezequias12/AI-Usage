@@ -444,6 +444,9 @@ pub fn run(
     let Some(instance) = Instance::acquire(hidden, compact)? else {
         return Ok(());
     };
+    if let Err(error) = crate::startup::register_notifications() {
+        eprintln!("Notifications unavailable: {error}");
+    }
     slint::BackendSelector::new()
         .backend_name("winit".into())
         .renderer_name("software".into())

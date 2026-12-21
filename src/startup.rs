@@ -7,6 +7,15 @@ use winreg::{
 const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const NAME: &str = "AIUsageTelemetry";
 
+const NOTIFICATIONS: &str = r"Software\Classes\AppUserModelId\local.aiusage.telemetry";
+
+/// Notifications need a registered app identity. Doing it here lets a copied
+/// executable work without running the installer.
+pub fn register_notifications() -> io::Result<()> {
+    let (key, _) = RegKey::predef(HKEY_CURRENT_USER).create_subkey(NOTIFICATIONS)?;
+    key.set_value("DisplayName", &"AI Usage")
+}
+
 fn command() -> io::Result<String> {
     Ok(format!("\"{}\" --tray", env::current_exe()?.display()))
 }

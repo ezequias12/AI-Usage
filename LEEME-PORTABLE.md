@@ -1,11 +1,13 @@
 # AI Usage para Windows x64
 
+Este ZIP incluye el código fuente. Para pasarle la app a alguien que solo la va a usar, compartí **AI-Usage-Portable.zip**.
+
 ## Llevarlo a otra PC
 
 1. Copiá **AI-Usage-Windows-x64.zip**. Para comprobar la copia, ejecutá `Get-FileHash .\AI-Usage-Windows-x64.zip -Algorithm SHA256` y compará el resultado con el hash que obtuviste en la PC de origen.
 2. Extraé el ZIP completo en una carpeta local de tu usuario donde tengas permiso de escritura. El ejecutable está sin firmar. Respetá las políticas de tu equipo de trabajo.
 3. Abrí **ai-usage.exe**. Funciona sin conexión y sin instalar herramientas. Lee los registros de Claude Code y Antigravity del usuario de esa PC. Si todavía no hay actividad, el panel se verá vacío.
-4. Opcionalmente, ejecutá **instalar.bat** para crear accesos directos locales y en el menú Inicio y registrar las notificaciones. El inicio con Windows se activa desde **Settings** o el menú de la bandeja.
+4. Opcionalmente, ejecutá **instalar.bat** para crear accesos directos locales y en el menú Inicio. El inicio con Windows se activa desde **Settings** o el menú de la bandeja.
 
 ## Uso
 
@@ -20,7 +22,7 @@ La misma carpeta es el proyecto completo. Abrila en tu editor donde está `Cargo
 
 Para recompilar necesitás Rust estable para Windows x64 y las herramientas MSVC con el SDK de Windows o MinGW-w64 para GNU. La primera compilación descarga las dependencias fijadas en `Cargo.lock` si todavía no están en caché. El ZIP incluye los fuentes de la app y las pruebas. El compilador y las dependencias se instalan por separado.
 
-Cerrá la app con **Quit** y ejecutá **empaquetar.bat** o `.\build.ps1 -Test -Package` desde PowerShell. El ejecutable se actualiza en la carpeta principal. El nuevo ZIP y su archivo de verificación `.sha256` quedan en `dist/`. El README detalla la estructura y las pruebas.
+Cerrá la app con **Quit** y ejecutá **empaquetar.bat** o `.\build.ps1 -Test -Package` desde PowerShell. El ejecutable se actualiza en la carpeta principal. Los ZIP nuevos y sus archivos de verificación `.sha256` quedan en `dist/`. El README detalla la estructura y las pruebas.
 
 ## Privacidad
 

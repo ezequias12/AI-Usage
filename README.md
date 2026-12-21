@@ -4,9 +4,11 @@ Local Windows tray monitor for Claude Code and Antigravity. Rust handles account
 
 ## Run on Windows x64
 
+To share the app, send `dist/AI-Usage-Portable.zip`. It holds the executable, a short guide in Spanish and the asset licenses. Recipients extract it and open **ai-usage.exe**. They need Windows 10 or 11 x64 and no other software. The rest of this document covers `AI-Usage-Windows-x64.zip`, which adds the source.
+
 Extract the entire ZIP to a writable folder owned by your user. Open **ai-usage.exe**. The monitor works offline. The portable package is also an editable source tree. Its root contains `Cargo.toml`, `Cargo.lock`, `src/`, `ui/`, the build and test scripts and the ready-to-run executable. Being able to use the app does not require a compiler.
 
-**Optional installation.** Run `instalar.bat` for shortcuts in the app folder and your Start menu plus a Windows notification identity. This does not enable startup. The tray and **Settings** both offer **Start with Windows**. For local shortcuts only, run `./install.ps1 -LocalOnly` in PowerShell.
+**Optional installation.** Run `instalar.bat` for shortcuts in the app folder and your Start menu. The app registers its own notification identity on launch. This does not enable startup. The tray and **Settings** both offer **Start with Windows**. For local shortcuts only, run `./install.ps1 -LocalOnly` in PowerShell.
 
 **Upgrades.** Choose **Quit** on the current tray icon before replacing files. Keep your own `config.json` next to the executable. Your usage history remains in your Windows profile. When changing folders, disable startup first, recreate shortcuts and re-enable startup from the new location if desired.
 
@@ -36,6 +38,8 @@ The running monitor remembers crossed thresholds for each provider until the loc
 The app reads these locations under the current Windows profile.
 
 - `.gemini\antigravity\brain\*\.system_generated\logs\transcript.jsonl`
+- `.gemini\antigravity-cli\brain\*\.system_generated\logs\transcript.jsonl`
+- `AppData\Roaming\orca\agy-sessions\*\brain\*\.system_generated\logs\transcript.jsonl`
 - `.claude\projects\**\*.jsonl`, including subagents
 
 The scanner indexes usage metadata in memory. It checks file signatures, reads appended records after validating the previous tail and re-reads changed or truncated files when necessary. For Claude it keeps the final streamed row for a request and deduplicates copied requests across files. Antigravity thinking tokens are approximated from character counts. Costs are estimates using the ordered tables in `rates.json`. Unknown models use the last entry and are flagged in the dashboard. Rebuild after changing rates.
@@ -64,7 +68,7 @@ cargo fmt --check
 cargo clippy --locked --release --all-targets -- -D warnings
 ```
 
-Double-clicking `empaquetar.bat` runs the first command and pauses to show the result. The script uses the locked dependencies and copies the release to the project root. With `-Package`, a running root copy stays unchanged while the new release goes into `dist/AI-Usage-Windows-x64.zip`. Quit and rerun the build to update that local copy. If you add a new module or asset, add its relative path to the source list in `build.ps1`.
+Double-clicking `empaquetar.bat` runs the first command and pauses to show the result. The script uses the locked dependencies and copies the release to the project root. With `-Package`, a running root copy stays unchanged while the new release goes into `dist/AI-Usage-Portable.zip` and `dist/AI-Usage-Windows-x64.zip`. Quit and rerun the build to update that local copy. If you add a new module or asset, add its relative path to the source list in `build.ps1`.
 
 - Edit `ui/*.slint` for layout and `src/desktop.rs` for window interactions. `src/view.rs` converts report data to presentation models. `src/instance.rs` forwards launches through Windows events.
 - `src/scanner.rs`, `src/model.rs`, `src/pricing.rs` and `src/report.rs` implement parsing and accounting. Update `rates.json` and rebuild to change rates.

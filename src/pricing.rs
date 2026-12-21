@@ -66,6 +66,26 @@ mod tests {
     }
 
     #[test]
+    fn current_models_use_their_own_rates() {
+        // One million tokens each of input, cached input and output.
+        let t = Tokens {
+            input: 1_000_000,
+            read: 1_000_000,
+            output: 1_000_000,
+            ..Default::default()
+        };
+        for (source, model, price) in [
+            (Source::Claude, "claude-opus-5-6 (high)", 24.2),
+            (Source::Claude, "claude-sonnet-5-6", 12.1),
+            (Source::Antigravity, "gemini-helium-medium", 9.075),
+            (Source::Antigravity, "gemini-4-carbon-low", 24.2),
+        ] {
+            let (usd, known) = estimate(source, model, &t);
+            assert!(known && (usd - price).abs() < 1e-9, "{model}: {usd}");
+        }
+    }
+
+    #[test]
     fn tier_includes_cache_and_only_one_hour_writes_are_doubled() {
         let mut t = Tokens {
             write: 2_000_000,

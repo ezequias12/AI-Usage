@@ -262,6 +262,19 @@ fn claude_files(root: PathBuf, paths: &mut Vec<(PathBuf, Source)>) -> io::Result
     Ok(())
 }
 
+fn antigravity_files(brain: &Path, paths: &mut Vec<(PathBuf, Source)>) -> io::Result<()> {
+    for item in entries(brain)? {
+        let item = item?;
+        if item.file_type()?.is_dir()
+            && files::metadata(&item.path())?.is_some_and(|m| m.is_dir())
+            && let Some(logs) = directory(&item.path(), &[".system_generated", "logs"])?
+        {
+            paths.push((logs.join("transcript.jsonl"), Source::Antigravity));
+        }
+    }
+    Ok(())
+}
+
 impl Index {
     pub fn new(home: &Path) -> Self {
         Self {
@@ -278,16 +291,26 @@ impl Index {
         filter: Option<Source>,
     ) -> io::Result<Vec<&Event>> {
         let mut paths = Vec::new();
-        if filter != Some(Source::Claude)
-            && let Some(brain) = directory(&self.home, &[".gemini", "antigravity", "brain"])?
-        {
-            for item in entries(&brain)? {
-                let item = item?;
-                if item.file_type()?.is_dir()
-                    && files::metadata(&item.path())?.is_some_and(|m| m.is_dir())
-                    && let Some(logs) = directory(&item.path(), &[".system_generated", "logs"])?
-                {
-                    paths.push((logs.join("transcript.jsonl"), Source::Antigravity));
+        if filter != Some(Source::Claude) {
+            for root in [
+                &[".gemini", "antigravity", "brain"][..],
+                &[".gemini", "antigravity-cli", "brain"][..],
+            ] {
+                if let Some(brain) = directory(&self.home, root)? {
+                    antigravity_files(&brain, &mut paths)?;
+                }
+            }
+            if let Some(orca) =
+                directory(&self.home, &["AppData", "Roaming", "orca", "agy-sessions"])?
+            {
+                for item in entries(&orca)? {
+                    let item = item?;
+                    if item.file_type()?.is_dir()
+                        && files::metadata(&item.path())?.is_some_and(|m| m.is_dir())
+                        && let Some(brain) = directory(&item.path(), &["brain"])?
+                    {
+                        antigravity_files(&brain, &mut paths)?;
+                    }
                 }
             }
         }

@@ -3,13 +3,61 @@ param([switch]$Package, [switch]$Test)
 
 $ErrorActionPreference = "Stop"
 
-function New-PortableArchive([string]$Release) {
+function New-Archive([string]$ArchiveName, [string]$Release, [Collections.IDictionary]$Files) {
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $dist = [IO.Directory]::CreateDirectory((Join-Path $PSScriptRoot "dist"))
+    $archive = Join-Path $dist.FullName $ArchiveName
+    $tmp = Join-Path $dist.FullName ([IO.Path]::GetRandomFileName())
+    try {
+        $zip = [IO.Compression.ZipFile]::Open($tmp, 'Create')
+        try {
+            [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $Release, "ai-usage.exe")
+            foreach ($entry in $Files.Keys) {
+                $source = $Files[$entry]
+                $path = $PSScriptRoot
+                foreach ($part in $source.Split('/')) {
+                    $path = Join-Path $path $part
+                    if ([IO.File]::GetAttributes($path) -band [IO.FileAttributes]::ReparsePoint) {
+                        throw "Refusing to package a linked path: $source"
+                    }
+                }
+                [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $path, $entry)
+            }
+        } finally {
+            $zip.Dispose()
+        }
+        if ([IO.File]::Exists($archive)) {
+            [IO.File]::Replace($tmp, $archive, [NullString]::Value)
+        } else {
+            [IO.File]::Move($tmp, $archive)
+        }
+        $hash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+        [IO.File]::WriteAllText("$archive.sha256", "$hash  $([IO.Path]::GetFileName($archive))" + [char]10)
+        Write-Host "Portable: $archive"
+        Write-Host "SHA256: $hash"
+    } finally {
+        if ([IO.File]::Exists($tmp)) { [IO.File]::Delete($tmp) }
+    }
+}
+
+# For coworkers: the executable, a short guide and the bundled asset licenses.
+function New-UserArchive([string]$Release) {
+    New-Archive "AI-Usage-Portable.zip" $Release ([ordered]@{
+        "LEEME.txt" = "LEEME.txt"
+        "licencias/Geist-OFL.txt" = "ui/fonts/OFL.txt"
+        "licencias/Iconos.txt" = "ui/icons/LICENSE.txt"
+    })
+}
+
+# For editing: the executable plus the complete source tree.
+function New-SourceArchive([string]$Release) {
     # Keep a closed list. Files added to a checkout never travel by accident.
     $sources = @(
         ".gitignore"
         "Cargo.lock"
         "Cargo.toml"
         "LEEME-PORTABLE.md"
+        "LEEME.txt"
         "README.md"
         "app_icon.ico"
         "build.ps1"
@@ -77,39 +125,9 @@ function New-PortableArchive([string]$Release) {
         "ui/snapshot.css"
         "ui/types.slint"
     )
-    Add-Type -AssemblyName System.IO.Compression.FileSystem
-    $dist = [IO.Directory]::CreateDirectory((Join-Path $PSScriptRoot "dist"))
-    $archive = Join-Path $dist.FullName "AI-Usage-Windows-x64.zip"
-    $tmp = Join-Path $dist.FullName ([IO.Path]::GetRandomFileName())
-    try {
-        $zip = [IO.Compression.ZipFile]::Open($tmp, 'Create')
-        try {
-            [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $Release, "ai-usage.exe")
-            foreach ($name in $sources) {
-                $path = $PSScriptRoot
-                foreach ($part in $name.Split('/')) {
-                    $path = Join-Path $path $part
-                    if ([IO.File]::GetAttributes($path) -band [IO.FileAttributes]::ReparsePoint) {
-                        throw "Refusing to package a linked path: $name"
-                    }
-                }
-                [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $path, $name)
-            }
-        } finally {
-            $zip.Dispose()
-        }
-        if ([IO.File]::Exists($archive)) {
-            [IO.File]::Replace($tmp, $archive, [NullString]::Value)
-        } else {
-            [IO.File]::Move($tmp, $archive)
-        }
-        $hash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
-        [IO.File]::WriteAllText("$archive.sha256", "$hash  $([IO.Path]::GetFileName($archive))" + [char]10)
-        Write-Host "Portable: $archive"
-        Write-Host "SHA256: $hash"
-    } finally {
-        if ([IO.File]::Exists($tmp)) { [IO.File]::Delete($tmp) }
-    }
+    $files = [ordered]@{}
+    foreach ($name in $sources) { $files[$name] = $name }
+    New-Archive "AI-Usage-Windows-x64.zip" $Release $files
 }
 
 Push-Location $PSScriptRoot
@@ -156,7 +174,8 @@ try {
         Write-Host "Ready: $exe"
     }
     if ($Package) {
-        New-PortableArchive $release
+        New-UserArchive $release
+        New-SourceArchive $release
         if ($Test) { & "$PSScriptRoot\tests\portable.test.ps1" -Release $release }
     }
 } finally {

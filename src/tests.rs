@@ -300,3 +300,26 @@ fn unlimited_daily_budget_never_warns_and_is_labeled() {
     assert_eq!(claude.used, 0.);
     assert!(!claude.warning);
 }
+
+#[test]
+fn antigravity_scans_app_cli_and_orca_sessions() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut index = Index::new(tmp.path());
+    let now = Local::now();
+    let day = now.date_naive();
+    let agy = json!({"type":"PLANNER_RESPONSE","created_at":now.to_rfc3339(),"input_tokens":1_000_000,
+        "model":"gemini-4-hydrogen-medium"});
+    for rel in [
+        ".gemini/antigravity/brain/app-sess/.system_generated/logs/transcript.jsonl",
+        ".gemini/antigravity-cli/brain/cli-sess/.system_generated/logs/transcript.jsonl",
+        "AppData/Roaming/orca/agy-sessions/ws1/brain/orca-sess/.system_generated/logs/transcript.jsonl",
+    ] {
+        write(&tmp.path().join(rel), &agy.to_string());
+    }
+    let events = index.scan(day, day, Some(Source::Antigravity)).unwrap();
+    assert_eq!(events.len(), 3);
+    let sessions: Vec<&str> = events.iter().map(|e| e.session.as_str()).collect();
+    assert!(sessions.contains(&"app-sess"));
+    assert!(sessions.contains(&"cli-sess"));
+    assert!(sessions.contains(&"orca-sess"));
+}

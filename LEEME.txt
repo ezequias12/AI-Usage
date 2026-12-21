@@ -1,0 +1,36 @@
+﻿AI USAGE - VERSIÓN PORTABLE
+===========================
+
+Muestra cuánto gastás por día en Claude Code y Antigravity (estimado en USD).
+
+CÓMO USARLO
+1. Clic derecho en el ZIP > Extraer todo. Elegí una carpeta tuya, por ejemplo
+   Documentos\AI Usage. No lo abras desde adentro del ZIP.
+2. Doble clic en ai-usage.exe.
+
+No hay que instalar nada ni ser administrador.
+
+QUÉ NECESITA LA PC
+- Windows 10 u 11 de 64 bits.
+- Haber usado Claude Code o Antigravity con tu usuario de Windows. Si no hay
+  actividad, el panel aparece vacío.
+
+SI WINDOWS MUESTRA UN AVISO AZUL ("Windows protegió su PC")
+Aparece porque el programa no tiene firma digital. Si te lo pasó alguien de
+confianza: Más información > Ejecutar de todas formas. Si la empresa lo
+bloquea, consultá con sistemas.
+
+PARA TENER EN CUENTA
+- La X cierra el panel, pero el monitor sigue en la bandeja, junto al reloj.
+  Para salir: clic derecho en el ícono > Quit.
+- En Settings podés cambiar los presupuestos (0 = sin límite), silenciar los
+  avisos y activar Start with Windows.
+- Los ajustes se guardan en config.json, al lado del programa. No compartas
+  ese archivo: pasá siempre el ZIP original.
+- Todo se lee en tu PC. No se envía nada a internet.
+
+PARA ACTUALIZAR
+Elegí Quit y reemplazá ai-usage.exe por el nuevo. Conservá config.json.
+
+PARA QUITARLO
+Desactivá Start with Windows, elegí Quit y borrá la carpeta.
