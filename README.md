@@ -23,7 +23,7 @@ Extract the entire ZIP to a writable folder owned by your user. Open **ai-usage.
 
 ## Settings and privacy
 
-Settings are saved atomically to `config.json` next to the executable. A missing file uses the defaults in `config.example.json`. If the file contains invalid JSON, correct it before saving. The app refuses to overwrite unreadable settings.
+Changes in **Settings** are saved automatically; text fields wait one second after you stop typing. They are saved atomically to `config.json` next to the executable. A missing file uses the defaults in `config.example.json`. If the file contains invalid JSON, correct it before changing settings. The app refuses to overwrite unreadable settings.
 
 | Setting | Meaning |
 | --- | --- |

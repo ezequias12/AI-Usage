@@ -145,8 +145,8 @@ impl App {
         Settings::load(&self.config).unwrap_or_default()
     }
 
-    /// Theme and language take effect at once and do not wait for Save. The
-    /// window has already changed when this runs.
+    /// Saves the theme and the language. The window has already changed when
+    /// this runs.
     fn appearance(&mut self) {
         let Some(ui) = &self.window else { return };
         let dark = ui.global::<crate::Theme>().get_dark();
@@ -180,15 +180,21 @@ impl App {
         }
     }
 
+    /// Each change in Settings arrives here on its own.
     fn settings(&mut self, prefs: Preferences) -> Result<(), String> {
         let Some(ui) = &self.window else {
             return Ok(());
         };
+        let autostarts = prefs.startup;
         let changes = view::changes(prefs, ui.get_prefs().startup)?;
         let original = Settings::load(&self.config)?;
         let mut updated = original.clone();
         let autostart = changes.autostart;
         updated.apply(changes)?;
+        if updated == original && autostart.is_none() {
+            ui.set_settings_error(Default::default());
+            return Ok(());
+        }
         updated.save(&self.config)?;
         if let Some(enabled) = autostart
             && let Err(e) = startup::set(enabled)
@@ -208,7 +214,8 @@ impl App {
             self.query.session.take_if(|(p, _)| *p != only);
         }
         ui.set_only(updated.only().map_or("", Source::key).into());
-        ui.set_settings_open(false);
+        ui.set_prefs(view::preferences(&updated, autostarts));
+        ui.set_settings_error(Default::default());
         if !updated.check_updates && !self.updating {
             self.release = None;
             self.show_update(String::new());
@@ -395,6 +402,12 @@ impl App {
         self.full_size = None;
         self.query = Query::default();
         self.reveal = false;
+        if let Some(ui) = &self.window
+            && !ui.get_settings_pending().is_empty()
+        {
+            // Closed before the pause that saves the last edit.
+            let _ = self.settings(ui.get_settings_draft());
+        }
         if let Some(ui) = self.window.take() {
             let _ = ui.hide();
         }

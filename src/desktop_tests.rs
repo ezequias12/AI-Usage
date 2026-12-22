@@ -154,7 +154,7 @@ fn refresh_preference_and_muted_alerts_survive_reopening_without_changing_startu
         claude: "".into(),
         ..prefs
     });
-    assert!(!ui.get_settings_open());
+    assert!(ui.get_settings_open() && ui.get_settings_error().is_empty());
     let saved = Settings::load(&path).unwrap();
     assert!(!saved.daily_notifications);
     assert_eq!(saved.alert_thresholds, [0.9, 1.]);
@@ -214,12 +214,63 @@ fn turning_off_a_provider_drops_its_filter_and_both_cannot_be_off() {
         agy_on: false,
         ..prefs
     });
-    assert!(!ui.get_settings_open());
+    assert!(ui.get_settings_open() && ui.get_settings_error().is_empty());
     assert_eq!(ui.get_only(), "claude");
     let _ = rx.try_recv();
     assert_eq!(query(&rx).1.source, None);
     let saved = Settings::load(&dir.path().join("config.json")).unwrap();
     assert_eq!(saved.only(), Some(Source::Claude));
+    APP.set(None);
+}
+
+#[test]
+fn settings_save_themselves_while_typing_switching_and_closing() {
+    let (dir, ui, _rx) = init();
+    let path = dir.path().join("config.json");
+    let load = || Settings::load(&path).unwrap();
+    let type_text = |text: &str| {
+        for c in text.chars() {
+            let text = slint::SharedString::from(c);
+            ui.window()
+                .dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+            ui.window()
+                .dispatch_event(WindowEvent::KeyReleased { text });
+        }
+    };
+    let backspace = char::from(slint::platform::Key::Backspace).to_string();
+    // Small windows are covered whole, with a single column.
+    ui.window().dispatch_event(WindowEvent::Resized {
+        size: LogicalSize::new(400., 1000.),
+    });
+    on_ui(|app| app.action("settings"));
+    // The first switch turns Antigravity off and on again.
+    click(&ui, 350., 112.);
+    assert_eq!(load().only(), Some(Source::Claude));
+    click(&ui, 350., 112.);
+    assert_eq!(load().only(), None);
+    // Its daily budget is saved after a pause, not with each key.
+    click(&ui, 150., 175.);
+    type_text(&backspace.repeat(5));
+    type_text("25");
+    assert_eq!(ui.get_settings_pending(), "agy");
+    assert_eq!(load().budgets.antigravity, 10.);
+    i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(1100));
+    assert_eq!(load().budgets.antigravity, 25.);
+    // Closing does not wait for the pause.
+    type_text("0");
+    ui.invoke_dismiss();
+    assert!(!ui.get_settings_open());
+    assert_eq!(load().budgets.antigravity, 250.);
+    on_ui(|app| app.action("settings"));
+    click(&ui, 150., 175.);
+    type_text("x");
+    ui.invoke_dismiss();
+    assert_eq!(load().budgets.antigravity, 250.);
+    on_ui(|app| app.action("settings"));
+    click(&ui, 150., 175.);
+    type_text(&backspace.repeat(5));
+    on_ui(|app| app.close());
+    assert_eq!(load().budgets.antigravity, 0.);
     APP.set(None);
 }
 

@@ -15,7 +15,7 @@ export component Metrics inherits Rectangle {
     in property <[Metric]> items;
     in property <bool> compact;
     in property <length> gap: 16px;
-    private property <int> columns: compact || self.width < 510px ? 1 : self.width < 760px ? 2 : 4;
+    private property <int> columns: compact || self.width < 300px ? 1 : self.width < 760px ? 2 : 4;
     // Today's cost leads: in a single row its card takes 1.2 shares.
     private property <float> lead: columns == 4 ? 1.2 : 1;
     private property <length> size: (self.width - (columns - 1) * gap) / (columns - 1 + lead);

@@ -44,7 +44,7 @@ pub struct Settings {
     pub language: Language,
 }
 
-/// What the Save button changes. Theme and language apply on their own.
+/// What the Settings form changes. Theme and language are saved apart.
 #[derive(Deserialize)]
 pub struct Changes {
     pub providers: Providers<bool>,

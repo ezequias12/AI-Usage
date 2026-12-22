@@ -13,7 +13,7 @@ Este ZIP incluye el código fuente. Para pasarle la app a alguien que solo la va
 
 - **AI Usage Tray** inicia el monitor en la bandeja. Pasá el mouse por el ícono para ver un resumen y hacé clic para abrir el panel. La X cierra el panel y mantiene el monitor activo. Elegí **Salir** para salir.
 - **Vista compacta** muestra el gasto de hoy. **Abrir panel completo** recupera tus filtros. El control **Auto** permite actualizar cada 5, 15 o 30 segundos, o manualmente. La bandeja se actualiza cada cinco segundos.
-- En **Ajustes** podés cambiar los límites, mostrar un solo proveedor, elegir el idioma, silenciar **Notificaciones de Windows**, elegir **Tema oscuro** y activar o desactivar **Iniciar con Windows**. Los importes son estimaciones en USD.
+- Los cambios de **Ajustes** se guardan solos. Ahí podés cambiar los límites, mostrar un solo proveedor, elegir el idioma, silenciar **Notificaciones de Windows**, elegir **Tema oscuro** y activar o desactivar **Iniciar con Windows**. Los importes son estimaciones en USD.
 - Tus preferencias se guardan en `config.json` junto al programa. Si vas a actualizarlo, primero elegí **Salir** y conservá ese archivo. Si cambiás de carpeta, abrí la app una vez desde la nueva ubicación para corregir el inicio automático y volvé a crear los accesos directos.
 
 ## Modificar y recompilar

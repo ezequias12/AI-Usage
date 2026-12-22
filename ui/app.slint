@@ -56,6 +56,9 @@ export component Dashboard inherits Window {
     in property <Preferences> prefs;
     in property <string> settings-error;
     in-out property <bool> settings-open;
+    // A text edit in Settings that is not saved yet.
+    in-out property <Preferences> settings-draft;
+    in-out property <string> settings-pending;
     in-out property <bool> about-open;
     in-out property <bool> area;
     private property <bool> menu;
@@ -78,9 +81,12 @@ export component Dashboard inherits Window {
     public function show-session() {
         pane.scroll-to(body.y + details.y + detail.y - 10px);
     }
+    function flush() {
+        if root.settings-pending != "" { root.settings-pending = ""; root.save(root.settings-draft); }
+    }
     public function dismiss() {
         if root.about-open { root.about-open = false; }
-        else if root.settings-open { root.settings-open = false; }
+        else if root.settings-open { root.flush(); root.settings-open = false; }
         else if root.menu { root.menu = false; }
         else if root.selection != "" { root.action("clear-session"); }
     }
@@ -99,7 +105,7 @@ export component Dashboard inherits Window {
         pane := ScrollPane {
 
             y: top.height; height: root.height - self.y;
-            content-height: body.y + body.height + 20px;
+            content-height: root.ready ? body.y + body.height + 20px : 0px;
             if root.new-version != "": Card {
                 x: root.pad; width: root.frame; y: 0; height: 50px;
                 background: Theme.hero-start; border-color: Theme.hero-line;
@@ -226,13 +232,17 @@ export component Dashboard inherits Window {
             TouchArea { clicked => { root.dismiss(); } }
         }
         if root.settings-open: Settings {
-
-            width: min(520px, root.width - 24px); height: min(self.full-height, root.height - 20px);
-            initial: root.prefs; error: root.settings-error;
-            cancel => { root.settings-open = false; }
+            fill: root.width < 760px;
+            width: self.fill ? root.width : min(880px, root.width - 32px);
+            height: self.fill ? root.height : min(self.full-height, root.height - 24px);
+            initial: root.prefs; error: root.settings-error; version: root.version;
+            draft <=> root.settings-draft; pending <=> root.settings-pending;
+            cancel => { root.dismiss(); }
+            flush => { root.flush(); }
             about => { root.about-open = true; }
             save(p) => { root.save(p); }
             appearance => { root.action("appearance"); }
+            drag => { root.action("drag"); }
         }
         if root.about-open: Rectangle {
             background: Theme.shade;
