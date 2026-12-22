@@ -1,1 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="white" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path fill="none" stroke="white" stroke-width="3.6" stroke-linecap="round" d="M2 18C8 18 7 5 12 5s4 13 10 13"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24">
+  <defs>
+    <linearGradient id="arch" gradientUnits="userSpaceOnUse" x1="4.5" y1="8" x2="18" y2="5"><stop offset=".1" stop-color="#1fb869"/><stop offset=".34" stop-color="#c0bd2c"/><stop offset=".48" stop-color="#fba31f"/><stop offset=".68" stop-color="#fb4d3c"/><stop offset="1" stop-color="#c25b8c"/></linearGradient>
+    <linearGradient id="legs" gradientUnits="userSpaceOnUse" x1="10" y1="7" x2="12.5" y2="14"><stop stop-color="#3186ff" stop-opacity="0"/><stop offset="1" stop-color="#3186ff"/></linearGradient>
+  </defs>
+  <path fill="url(#arch)" d="M21.751 22.607c1.34 1.005 3.35.335 1.508-1.508C17.73 15.74 18.904 1 12.037 1 5.17 1 6.342 15.74.815 21.1c-2.01 2.009.167 2.511 1.507 1.506 5.192-3.517 4.857-9.714 9.715-9.714 4.857 0 4.522 6.197 9.714 9.715z"/>
+  <path fill="url(#legs)" d="M21.751 22.607c1.34 1.005 3.35.335 1.508-1.508C17.73 15.74 18.904 1 12.037 1 5.17 1 6.342 15.74.815 21.1c-2.01 2.009.167 2.511 1.507 1.506 5.192-3.517 4.857-9.714 9.715-9.714 4.857 0 4.522 6.197 9.714 9.715z"/>
+</svg>

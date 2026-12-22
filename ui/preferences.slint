@@ -1,65 +1,128 @@
 import { AboutSlint } from "std-widgets.slint";
-import { Theme, Lang, Label, Note, Action, Group, Card, Heading, Hit, ScrollPane } from "common.slint";
+import { Theme, Lang, Label, Note, Action, Group, Card, Heading, Hit, Provider, ScrollPane } from "common.slint";
 import { Preferences } from "types.slint";
 
+// A text field with its name above it.
 component Field inherits Rectangle {
     in property <string> title;
+    in property <string> hint: title;
+    in property <string> prefix;
     in property <string> placeholder;
     in-out property <string> value <=> input.text;
     callback enter;
-    height: 44px;
-    Label { x: 0; width: parent.width - box.width - 6px; text: root.title; wrap: word-wrap; }
-    box := Rectangle {
-        x: parent.width - self.width; width: min(144px, parent.width * 0.40); height: 34px;
-        background: Theme.base; border-width: 1px;
-        border-color: input.has-focus ? Theme.accent : Theme.control-line; border-radius: 8px;
-        if root.value == "": Note { x: 10px; width: parent.width - 20px; horizontal-alignment: right; text: root.placeholder; }
+    height: root.title == "" ? 34px : 54px;
+    if root.title != "": Note { x: 0; y: 0; height: 16px; text: root.title; }
+    Rectangle {
+        y: parent.height - 34px; height: 34px;
+        background: Theme.base; border-width: 1px; border-radius: 8px;
+        border-color: input.has-focus ? Theme.accent : Theme.control-line;
+        if root.value == "": Note { x: 11px; width: parent.width - 22px; text: root.placeholder; }
+        if root.value != "" && root.prefix != "": Note { x: 11px; text: root.prefix; }
         input := TextInput {
-            width: parent.width - 20px; height: parent.height;
-            font-size: 13px; color: Theme.text;
-            horizontal-alignment: right; vertical-alignment: center;
+            property <length> start: root.value != "" && root.prefix != "" ? 23px : 11px;
+            x: self.start; width: parent.width - self.start - 11px; height: parent.height;
+            font-size: 13px; color: Theme.text; vertical-alignment: center;
             single-line: true; selection-background-color: Theme.accent.with-alpha(0.35);
-            accessible-label: root.title;
+            accessible-label: root.hint;
             accepted => { root.enter(); }
         }
     }
 }
 
 component Switch inherits Rectangle {
-    in property <string> title;
+    in property <string> hint;
     in-out property <bool> checked;
-    callback toggled;
-    height: 40px;
-    Label { x: 0; text: root.title; }
+    width: 40px; height: 20px;
+    border-radius: 10px; background: checked ? Theme.accent : transparent;
+    border-width: hit.keyboard ? 2px : 1px;
+    border-color: hit.keyboard ? Theme.text : checked ? Theme.accent : Theme.muted;
+    animate background { duration: 110ms; }
     Rectangle {
-        x: parent.width - self.width; width: 38px; height: 22px;
-        border-radius: 11px; background: root.checked ? Theme.accent : Theme.off;
-        border-width: 1px; border-color: hit.keyboard ? Theme.text : transparent;
-        Rectangle {
-            width: 16px; height: 16px; border-radius: 8px; background: white;
-            x: root.checked ? 19px : 3px;
-            animate x { duration: 120ms; }
-        }
+        property <length> size: hit.hovered ? 14px : 12px;
+        width: self.size; height: self.size; border-radius: self.size / 2;
+        background: root.checked ? Theme.on-accent : Theme.muted;
+        x: root.checked ? 30px - self.size / 2 : 10px - self.size / 2;
+        animate x { duration: 110ms; easing: ease-out; }
     }
     hit := Hit {
-        accessible-role: checkbox; accessible-checked: root.checked;
-        accessible-label: root.title;
-        clicked => { root.checked = !root.checked; root.toggled(); }
+        accessible-role: switch; accessible-checked: root.checked;
+        accessible-label: root.hint;
+        clicked => { root.checked = !root.checked; }
     }
+}
+
+// One setting: what it is on the left, its control on the right.
+component Row inherits Rectangle {
+    in property <string> title;
+    in property <string> note;
+    // Space taken by the control.
+    in property <length> control: 40px;
+    in property <bool> first;
+    height: note == "" ? 48px : 58px;
+    if !root.first: Rectangle { y: 0; height: 1px; background: Theme.line; }
+    Label { x: 14px; y: root.note == "" ? 0px : 10px; height: root.note == "" ? root.height : 20px; width: root.width - root.control - 38px; text: root.title; }
+    if root.note != "": Note { x: 14px; y: 30px; height: 17px; width: root.width - root.control - 38px; text: root.note; }
+    @children
+}
+
+component SwitchRow inherits Row {
+    in-out property <bool> checked <=> toggle.checked;
+    toggle := Switch { x: root.width - self.width - 14px; hint: root.title; }
+}
+
+// Two exclusive options.
+component Choice inherits Group {
+    in property <string> left;
+    in property <string> right;
+    in property <bool> second;
+    callback choose(bool);
+    width: 172px;
+    Action {
+        x: 4px; width: 81px; height: 29px; title: root.left; plain: true; selected: !root.second;
+        clicked => { root.choose(false); }
+    }
+    Action {
+        x: 87px; width: 81px; height: 29px; title: root.right; plain: true; selected: root.second;
+        clicked => { root.choose(true); }
+    }
+}
+
+component Box inherits Rectangle {
+    background: Theme.panel; border-width: 1px; border-color: Theme.line; border-radius: 10px;
 }
 
 component Section inherits Rectangle {
     in property <string> title;
     in property <string> note;
     height: 38px;
-    HorizontalLayout {
-        y: 8px; height: 28px; spacing: 8px; alignment: start;
-        Label { text: root.title; font-weight: 650; }
-        Note { text: root.note; }
+    Label { x: 2px; y: 12px; height: 20px; text: root.title; font-weight: 650; }
+    Note { x: 0; width: root.width - 2px; y: 12px; height: 20px; text: root.note; horizontal-alignment: right; }
+}
+
+component ProviderBox inherits Box {
+    in property <string> name;
+    in-out property <bool> checked <=> toggle.checked;
+    in-out property <string> daily <=> day.value;
+    in-out property <string> monthly <=> month.value;
+    callback enter;
+    private property <length> half: (self.width - 40px) / 2;
+    height: checked ? 118px : 48px;
+    Provider { x: 14px; y: 14px; width: root.width - 90px; name: root.name; opacity: root.checked ? 1 : 0.55; }
+    toggle := Switch { x: root.width - self.width - 14px; y: 14px; hint: root.name; }
+    day := Field {
+        visible: root.checked; x: 14px; y: 50px; width: root.half; prefix: "$";
+        title: Lang.t("Límite diario", "Daily budget"); hint: root.name + " · " + self.title;
+        placeholder: Lang.t("Sin límite", "No limit"); enter => { root.enter(); }
+    }
+    month := Field {
+        visible: root.checked; x: 26px + root.half; y: 50px; width: root.half; prefix: "$";
+        title: Lang.t("Límite mensual", "Monthly budget"); hint: root.name + " · " + self.title;
+        placeholder: Lang.t("Sin límite", "No limit"); enter => { root.enter(); }
     }
 }
 
 export component Settings inherits Card {
+    background: Theme.base;
     TouchArea {}
     in property <Preferences> initial;
     in property <string> error;
@@ -68,61 +131,81 @@ export component Settings inherits Card {
     callback about;
     // Theme and language, which do not wait for Save.
     callback appearance;
+    // Height that shows everything without scrolling.
+    out property <length> full-height: content.preferred-height + 118px + self.alert;
+    private property <length> alert: error == "" ? 0px : 40px;
     function submit() {
         root.save({
             // Hidden fields keep the saved value.
-            agy: agy-on.checked ? agy.value : root.initial.agy,
-            claude: claude-on.checked ? claude.value : root.initial.claude,
-            monthly-agy: agy-on.checked ? ma.value : root.initial.monthly-agy,
-            monthly-claude: claude-on.checked ? mc.value : root.initial.monthly-claude,
-            agy-on: agy-on.checked, claude-on: claude-on.checked,
+            agy: agy.checked ? agy.daily : root.initial.agy,
+            claude: claude.checked ? claude.daily : root.initial.claude,
+            monthly-agy: agy.checked ? agy.monthly : root.initial.monthly-agy,
+            monthly-claude: claude.checked ? claude.monthly : root.initial.monthly-claude,
+            agy-on: agy.checked, claude-on: claude.checked,
             thresholds: thresholds.value, notify: notify.checked, updates: updates.checked, startup: startup.checked,
         });
     }
-    Heading { x: 20px; y: 17px; title: Lang.t("Ajustes", "Settings"); icon: @image-url("icons/Settings2.svg"); }
+    Heading { x: 20px; y: 16px; width: root.width - 80px; title: Lang.t("Ajustes", "Settings"); icon: @image-url("icons/Settings2.svg"); }
+    Action { x: root.width - 46px; y: 11px; width: 34px; height: 34px; plain: true; hint: Lang.t("Cerrar", "Close"); icon: @image-url("icons/close.svg"); clicked => { root.cancel(); } }
     ScrollPane {
-        x: 10px; y: 50px; height: root.height - 144px; width: root.width - 20px;
+        x: 1px; y: 50px; height: root.height - 114px - root.alert; width: root.width - 2px;
         content-height: content.preferred-height;
         content := VerticalLayout {
-            x: 10px; y: 0; width: root.width - 40px; height: self.preferred-height; alignment: start;
+            x: 17px; y: 0; width: root.width - 36px; height: self.preferred-height; alignment: start;
+            Section { title: Lang.t("Proveedores", "Providers"); note: Lang.t("En USD · Vacío = sin límite", "In USD · Blank = no limit"); }
+            agy := ProviderBox { name: "Antigravity"; checked: root.initial.agy-on; daily: root.initial.agy; monthly: root.initial.monthly-agy; enter => { root.submit(); } }
+            Rectangle { height: 8px; }
+            claude := ProviderBox { name: "Claude"; checked: root.initial.claude-on; daily: root.initial.claude; monthly: root.initial.monthly-claude; enter => { root.submit(); } }
             Section { title: Lang.t("Apariencia", "Appearance"); note: Lang.t("Se aplica al instante", "Applies at once"); }
-            dark := Switch { title: Lang.t("Tema oscuro", "Dark theme"); checked <=> Theme.dark; toggled => { root.appearance(); } }
-            Rectangle {
-                height: 44px;
-                Label { x: 0; text: Lang.t("Idioma", "Language"); }
-                Group {
-                    x: parent.width - self.width; width: 170px;
-                    Action {
-                        x: 4px; width: 80px; height: 29px; title: "Español"; plain: true; selected: !Lang.english;
-                        clicked => { Lang.english = false; root.appearance(); }
+            Box {
+                height: 97px;
+                VerticalLayout {
+                    padding-top: 1px;
+                    Row {
+                        first: true; control: 172px; title: Lang.t("Tema", "Theme");
+                        Choice {
+                            x: parent.width - self.width - 14px; left: Lang.t("Claro", "Light"); right: Lang.t("Oscuro", "Dark"); second: Theme.dark;
+                            choose(dark) => { Theme.dark = dark; root.appearance(); }
+                        }
                     }
-                    Action {
-                        x: 86px; width: 80px; height: 29px; title: "English"; plain: true; selected: Lang.english;
-                        clicked => { Lang.english = true; root.appearance(); }
+                    Row {
+                        control: 172px; title: Lang.t("Idioma", "Language");
+                        Choice {
+                            x: parent.width - self.width - 14px; left: "Español"; right: "English"; second: Lang.english;
+                            choose(english) => { Lang.english = english; root.appearance(); }
+                        }
                     }
                 }
             }
-            Section { title: Lang.t("Proveedores", "Providers"); note: Lang.t("Qué se muestra y se suma", "What is shown and added up"); }
-            agy-on := Switch { title: "Antigravity"; checked: root.initial.agy-on; }
-            claude-on := Switch { title: "Claude"; checked: root.initial.claude-on; }
-            Section { title: Lang.t("Límites diarios", "Daily budgets"); note: Lang.t("En USD · Vacío = sin límite", "In USD · Blank = no limit"); }
-            agy := Field { visible: agy-on.checked; height: self.visible ? 44px : 0px; title: "Antigravity"; placeholder: Lang.t("Sin límite", "No limit"); value: root.initial.agy; enter => { root.submit(); } }
-            claude := Field { visible: claude-on.checked; height: self.visible ? 44px : 0px; title: "Claude"; placeholder: Lang.t("Sin límite", "No limit"); value: root.initial.claude; enter => { root.submit(); } }
-            Section { title: Lang.t("Límites mensuales", "Monthly budgets"); note: Lang.t("En USD · Vacío = sin límite", "In USD · Blank = no limit"); }
-            ma := Field { visible: agy-on.checked; height: self.visible ? 44px : 0px; title: "Antigravity"; placeholder: Lang.t("Sin límite", "No limit"); value: root.initial.monthly-agy; enter => { root.submit(); } }
-            mc := Field { visible: claude-on.checked; height: self.visible ? 44px : 0px; title: "Claude"; placeholder: Lang.t("Sin límite", "No limit"); value: root.initial.monthly-claude; enter => { root.submit(); } }
             Section { title: Lang.t("Avisos", "Alerts"); }
-            thresholds := Field { title: Lang.t("Avisar al llegar a (% del límite diario)", "Alert thresholds (% of daily budget)"); placeholder: "80, 100"; value: root.initial.thresholds; enter => { root.submit(); } }
-            notify := Switch { title: Lang.t("Notificaciones de Windows", "Windows notifications"); checked: root.initial.notify; }
+            Box {
+                height: 117px;
+                VerticalLayout {
+                    padding-top: 1px;
+                    notify := SwitchRow { first: true; title: Lang.t("Notificaciones de Windows", "Windows notifications"); note: Lang.t("Al acercarte a un límite diario", "When you get close to a daily budget"); checked: root.initial.notify; }
+                    Row {
+                        control: 92px; title: Lang.t("Avisar al llegar a", "Alert at"); note: Lang.t("% del límite, separados por coma", "% of the budget, separated by commas");
+                        thresholds := Field { x: parent.width - self.width - 14px; width: 92px; hint: parent.title; placeholder: "80, 100"; value: root.initial.thresholds; enter => { root.submit(); } }
+                    }
+                }
+            }
             Section { title: Lang.t("Programa", "App"); }
-            startup := Switch { title: Lang.t("Iniciar con Windows", "Start with Windows"); checked: root.initial.startup; }
-            updates := Switch { title: Lang.t("Avisar si hay una versión nueva", "Check for new versions"); checked: root.initial.updates; }
+            Box {
+                height: 117px;
+                VerticalLayout {
+                    padding-top: 1px;
+                    startup := SwitchRow { first: true; title: Lang.t("Iniciar con Windows", "Start with Windows"); note: Lang.t("Queda en la bandeja, sin abrir el panel", "Stays in the tray without opening the dashboard"); checked: root.initial.startup; }
+                    updates := SwitchRow { title: Lang.t("Buscar versiones nuevas", "Check for new versions"); note: Lang.t("Consulta GitHub cada 6 horas", "Asks GitHub every 6 hours"); checked: root.initial.updates; }
+                }
+            }
+            Rectangle { height: 14px; }
         }
     }
-    Note { x: 20px; y: root.height - 95px; height: 36px; width: root.width - 40px; color: Theme.danger; text: root.error; wrap: word-wrap; }
-    Action { x: 15px; y: root.height - 55px; title: Lang.t("Acerca de", "About"); plain: true; width: 80px; clicked => { root.about(); } }
-    Action { x: root.width - 180px; y: root.height - 55px; title: Lang.t("Cancelar", "Cancel"); width: 76px; clicked => { root.cancel(); } }
-    Action { x: root.width - 96px; y: root.height - 55px; title: Lang.t("Guardar", "Save"); width: 76px; ink: Theme.on-accent; background: self.hovered ? Theme.accent-hover : Theme.accent; clicked => { root.submit(); } }
+    if root.error != "": Note { x: 20px; y: root.height - 64px - root.alert; height: root.alert; width: root.width - 40px; color: Theme.danger; text: root.error; wrap: word-wrap; }
+    Rectangle { y: root.height - 64px; height: 1px; background: Theme.line; }
+    Action { x: 14px; y: root.height - 50px; title: Lang.t("Acerca de", "About"); plain: true; width: 84px; clicked => { root.about(); } }
+    Action { x: root.width - 194px; y: root.height - 50px; title: Lang.t("Cancelar", "Cancel"); width: 84px; clicked => { root.cancel(); } }
+    Action { x: root.width - 102px; y: root.height - 50px; title: Lang.t("Guardar", "Save"); width: 84px; ink: Theme.on-accent; background: self.hovered ? Theme.accent-hover : Theme.accent; clicked => { root.submit(); } }
 }
 
 export component About inherits Card {

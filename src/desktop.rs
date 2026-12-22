@@ -647,6 +647,10 @@ pub fn run(config: PathBuf, index: Index, mode: &str) -> Result<bool, Box<dyn st
     if let Err(error) = crate::startup::register_notifications() {
         eprintln!("Notifications unavailable: {error}");
     }
+    let welcome = startup::prepare(&config).unwrap_or_else(|error| {
+        eprintln!("Windows startup unavailable: {error}");
+        false
+    });
     slint::BackendSelector::new()
         .backend_name("winit".into())
         .renderer_name("software".into())
@@ -665,6 +669,12 @@ pub fn run(config: PathBuf, index: Index, mode: &str) -> Result<bool, Box<dyn st
     );
     APP.set(Some(app));
     instance.listen();
+    if welcome {
+        tray::notify(t(
+            "Se va a iniciar con Windows. Podés cambiarlo en Ajustes.",
+            "It will start with Windows. You can change this in Settings.",
+        ));
+    }
     if !hidden {
         post(if compact { "compact" } else { "show" });
     }

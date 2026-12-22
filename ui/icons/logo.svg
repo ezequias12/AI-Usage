@@ -1,9 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40" aria-hidden="true">
-  <defs><linearGradient id="tile" x2="0" y2="1"><stop stop-color="#2a94e8"/><stop offset="1" stop-color="#0a5cad"/></linearGradient></defs>
-  <rect x="1" y="1" width="38" height="38" rx="8.5" fill="url(#tile)"/>
-  <g fill="none" stroke="white" stroke-width="3.6" stroke-linecap="round">
-    <path d="M12.08 29.52A11.2 11.2 0 1 1 27.92 29.52" stroke-opacity=".42"/>
-    <path d="M12.08 29.52A11.2 11.2 0 1 1 28.32 14.11"/>
-    <path d="M20.00 21.60L24.90 17.18"/>
-  </g>
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" aria-hidden="true">
+  <rect x="1.5" y="1.5" width="61" height="61" rx="14.5" fill="#1d1d20" stroke="#fff" stroke-opacity=".14"/>
+  <path d="M19.5 15.5V32A12.5 12.5 0 0 0 44.5 32V28" fill="none" stroke="#f5f2ec" stroke-width="9"/>
+  <rect x="40" y="15.5" width="9" height="9" rx="1.2" fill="#f0b23e"/>
 </svg>

@@ -26,8 +26,9 @@ PARA TENER EN CUENTA
 - Pasá el mouse por el ícono para ver el gasto de hoy y de la última semana.
 - El límite inicial es de 10 USD por día para cada proveedor. En Ajustes podés
   cambiarlo (vacío = sin límite), mostrar solo Claude o solo Antigravity,
-  silenciar los avisos, elegir el tema oscuro, pasar a inglés y activar
-  Iniciar con Windows.
+  silenciar los avisos, elegir el tema oscuro y pasar a inglés.
+- La primera vez que lo abrís queda configurado para iniciar con Windows, en la
+  bandeja. Podés desactivarlo en Ajustes.
 - Los ajustes se guardan en config.json, al lado del programa. No compartas
   ese archivo: pasá siempre el ZIP original.
 - Todo se lee en tu PC y tus datos no se envían a ningún lado. El programa solo

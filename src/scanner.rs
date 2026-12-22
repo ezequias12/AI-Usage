@@ -5,6 +5,7 @@ use crate::{
     pricing,
 };
 use chrono::{DateTime, Local, NaiveDate, NaiveDateTime};
+use serde::Deserialize;
 use serde_json::Value;
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
@@ -12,10 +13,47 @@ use std::{
     hash::{DefaultHasher, Hash, Hasher},
     io::{self, BufRead, BufReader, Read, Seek, SeekFrom},
     path::{Path, PathBuf},
-    time::SystemTime,
+    time::{Duration, SystemTime},
 };
 
 const MAX_RECORD: u64 = 8 * 1024 * 1024;
+const READ_SIZE: usize = 128 * 1024;
+/// The dashboard covers the current month and the two before it.
+const KEEP_DAYS: u64 = 100;
+
+/// The fields that matter. Everything else, which is nearly all of a record, is
+/// skipped without being copied.
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct Row {
+    #[serde(rename = "type")]
+    kind: Value,
+    created_at: Value,
+    input_tokens: Value,
+    cache_read_tokens: Value,
+    output_tokens: Value,
+    thinking: Value,
+    model: Value,
+    timestamp: Value,
+    message: Message,
+    #[serde(rename = "requestedModel")]
+    requested_model: Value,
+    effort: Value,
+    #[serde(rename = "perTurnEffort")]
+    turn_effort: Value,
+    #[serde(rename = "requestId")]
+    request: Value,
+    #[serde(rename = "sessionId")]
+    session: Value,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct Message {
+    id: Value,
+    model: Value,
+    usage: Value,
+}
 
 fn string(value: &Value) -> Option<&str> {
     value.as_str().filter(|s| !s.is_empty())
@@ -48,22 +86,23 @@ fn parse_event(path: &Path, source: Source, line: &[u8]) -> Option<Event> {
         Source::Antigravity => "PLANNER_RESPONSE",
         Source::Claude => "assistant",
     };
-    if !std::str::from_utf8(line).ok()?.contains(marker) {
+    let line = std::str::from_utf8(line).ok()?;
+    if !line.contains(marker) {
         return None;
     }
-    let row: Value = serde_json::from_slice(line).ok()?;
-    if row["type"] != marker {
+    let row: Row = serde_json::from_str(line).ok()?;
+    if row.kind != marker {
         return None;
     }
     let (local, session, label, request, model, tokens) = match source {
         Source::Antigravity => {
-            let local = local_time(&row["created_at"])?;
+            let local = local_time(&row.created_at)?;
             let id = name(path.ancestors().nth(3)?);
             let tokens = Tokens {
-                input: count(&row["input_tokens"]),
-                read: count(&row["cache_read_tokens"]),
-                output: count(&row["output_tokens"]),
-                thinking: string(&row["thinking"]).map_or(0, |s| s.chars().count() as u64 / 4),
+                input: count(&row.input_tokens),
+                read: count(&row.cache_read_tokens),
+                output: count(&row.output_tokens),
+                thinking: string(&row.thinking).map_or(0, |s| s.chars().count() as u64 / 4),
                 ..Default::default()
             };
             (
@@ -71,28 +110,28 @@ fn parse_event(path: &Path, source: Source, line: &[u8]) -> Option<Event> {
                 id,
                 id.chars().take(8).collect(),
                 None,
-                string(&row["model"]).unwrap_or("unspecified").to_owned(),
+                string(&row.model).unwrap_or("unspecified").to_owned(),
                 tokens,
             )
         }
         Source::Claude => {
-            let local = local_time(&row["timestamp"])?;
-            let message = &row["message"];
-            let usage = &message["usage"];
+            let local = local_time(&row.timestamp)?;
+            let message = &row.message;
+            let usage = &message.usage;
             if usage.as_object()?.is_empty() {
                 return None;
             }
-            let mut model = string(&message["model"])
-                .or_else(|| string(&row["requestedModel"]))
+            let mut model = string(&message.model)
+                .or_else(|| string(&row.requested_model))
                 .unwrap_or("claude-unspecified")
                 .to_owned();
-            if let Some(effort) = string(&row["effort"]).or_else(|| string(&row["perTurnEffort"])) {
+            if let Some(effort) = string(&row.effort).or_else(|| string(&row.turn_effort)) {
                 model.push_str(&format!(" ({effort})"));
             }
-            let request = string(&row["requestId"])
-                .or_else(|| string(&message["id"]))
+            let request = string(&row.request)
+                .or_else(|| string(&message.id))
                 .map(str::to_owned);
-            let id = string(&row["sessionId"]).or_else(|| path.file_stem()?.to_str())?;
+            let id = string(&row.session).or_else(|| path.file_stem()?.to_str())?;
             let parent = path.parent()?;
             let project = if name(parent) == "subagents" {
                 name(parent.parent()?.parent()?)
@@ -167,7 +206,7 @@ impl Log {
             offset = self.length;
         }
         file.seek(SeekFrom::Start(offset))?;
-        let mut reader = BufReader::new((&mut file).take(length - offset));
+        let mut reader = BufReader::with_capacity(READ_SIZE, (&mut file).take(length - offset));
         let mut additions = Vec::new();
         let mut line = Vec::new();
         loop {
@@ -218,7 +257,6 @@ impl Log {
 pub struct Index {
     home: PathBuf,
     logs: BTreeMap<PathBuf, Log>,
-    pub keep_history: bool,
 }
 
 fn entries(dir: &Path) -> io::Result<impl Iterator<Item = io::Result<fs::DirEntry>>> {
@@ -280,8 +318,15 @@ impl Index {
         Self {
             home: home.to_owned(),
             logs: BTreeMap::new(),
-            keep_history: true,
         }
+    }
+
+    /// Logs stay in memory, so opening the dashboard again reads nothing twice.
+    /// This forgets the ones that only an old date needed.
+    pub fn trim(&mut self) {
+        let oldest = SystemTime::now() - Duration::from_secs(KEEP_DAYS * 24 * 60 * 60);
+        self.logs
+            .retain(|_, log| log.modified.is_some_and(|m| m >= oldest));
     }
 
     pub fn scan(
@@ -333,10 +378,6 @@ impl Index {
                 .or_default()
                 .refresh(&path, source, &metadata)?;
             active.insert(path);
-        }
-        // Background polls should not invalidate the open report's historical cache.
-        if !self.keep_history {
-            self.logs.retain(|path, _| active.contains(path));
         }
         let mut seen = HashSet::new();
         let mut events = Vec::new();

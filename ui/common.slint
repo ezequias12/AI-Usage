@@ -151,7 +151,8 @@ export component Provider inherits Rectangle {
     Glyph {
         x: 0;
         source: root.name == "Claude" ? @image-url("icons/claude.svg") : @image-url("icons/agy.svg");
-        tint: root.tint; width: root.small ? 14px : 17px;
+        // Provider logos keep their own colors.
+        tint: transparent; width: root.small ? 14px : 17px;
     }
     Label {
         x: root.small ? 19px : 24px;

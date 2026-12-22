@@ -3,7 +3,7 @@
 use crate::{
     desktop,
     lang::t,
-    model::Source,
+    model::{Providers, Source},
     monitor::{self, Alerts, Reading, Status},
     report::{self, Range},
     scanner::Index,
@@ -18,6 +18,11 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+
+/// Time between tray scans while there is spending, and after a calm minute.
+const ACTIVE: Duration = Duration::from_secs(5);
+const RESTING: Duration = Duration::from_secs(15);
+const CALM: u32 = 12;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Query {
@@ -75,9 +80,10 @@ pub enum Request {
 pub fn start(config: PathBuf, mut index: Index) -> Sender<Request> {
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || {
-        index.keep_history = false;
         let mut alerts = Alerts::default();
         let mut next = Instant::now();
+        let mut last: (Providers<f64>, Providers<f64>) = Default::default();
+        let mut quiet = 0;
         loop {
             let mut request = None;
             let mut closed = false;
@@ -96,7 +102,6 @@ pub fn start(config: PathBuf, mut index: Index) -> Sender<Request> {
                             Request::Closed => {
                                 request = None;
                                 closed = true;
-                                refresh = true;
                             }
                             Request::RefreshTray => refresh = true,
                         }
@@ -104,10 +109,9 @@ pub fn start(config: PathBuf, mut index: Index) -> Sender<Request> {
                 }
             }
             if closed {
-                index.keep_history = false;
+                index.trim();
             }
             if let Some((ticket, q)) = request {
-                index.keep_history = true;
                 let result = Settings::load(&config).and_then(|s| q.load(&mut index, &s));
                 desktop::deliver(ticket, result);
             }
@@ -133,8 +137,14 @@ pub fn start(config: PathBuf, mut index: Index) -> Sender<Request> {
                         }
                     }
                 };
+                if (&reading.spent, &reading.caps) == (&last.0, &last.1) {
+                    quiet += 1;
+                } else {
+                    quiet = 0;
+                }
+                next = Instant::now() + if quiet < CALM { ACTIVE } else { RESTING };
+                last = (reading.spent.clone(), reading.caps.clone());
                 desktop::update_tray(reading);
-                next = Instant::now() + Duration::from_secs(5);
             }
         }
     });

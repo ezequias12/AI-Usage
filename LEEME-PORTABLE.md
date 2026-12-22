@@ -7,14 +7,14 @@ Este ZIP incluye el código fuente. Para pasarle la app a alguien que solo la va
 1. Copiá **AI-Usage-Windows-x64.zip**. Para comprobar la copia, ejecutá `Get-FileHash .\AI-Usage-Windows-x64.zip -Algorithm SHA256` y compará el resultado con el hash que obtuviste en la PC de origen.
 2. Extraé el ZIP completo en una carpeta local de tu usuario donde tengas permiso de escritura. El ejecutable está sin firmar. Respetá las políticas de tu equipo de trabajo.
 3. Abrí **ai-usage.exe**. Funciona sin conexión y sin instalar herramientas. Si hay internet, consulta en GitHub si salió una versión nueva y ofrece el botón **Actualizar**. Lee los registros de Claude Code y Antigravity del usuario de esa PC. Si todavía no hay actividad, el panel se verá vacío.
-4. Opcionalmente, ejecutá **instalar.bat** para crear accesos directos locales y en el menú Inicio. El inicio con Windows se activa desde **Ajustes** o el menú de la bandeja.
+4. Opcionalmente, ejecutá **instalar.bat** para crear accesos directos locales y en el menú Inicio. El inicio con Windows se activa solo la primera vez que abrís la app. Podés desactivarlo desde **Ajustes** o el menú de la bandeja.
 
 ## Uso
 
 - **AI Usage Tray** inicia el monitor en la bandeja. Pasá el mouse por el ícono para ver un resumen y hacé clic para abrir el panel. La X cierra el panel y mantiene el monitor activo. Elegí **Salir** para salir.
 - **Vista compacta** muestra el gasto de hoy. **Abrir panel completo** recupera tus filtros. El control **Auto** permite actualizar cada 5, 15 o 30 segundos, o manualmente. La bandeja se actualiza cada cinco segundos.
-- En **Ajustes** podés cambiar los límites, mostrar un solo proveedor, elegir el idioma, silenciar **Notificaciones de Windows**, elegir **Tema oscuro** y activar **Iniciar con Windows**. Los importes son estimaciones en USD.
-- Tus preferencias se guardan en `config.json` junto al programa. Si vas a actualizarlo, primero elegí **Salir** y conservá ese archivo. Si cambiás de carpeta, desactivá antes el inicio automático y volvé a crear los accesos directos en la nueva ubicación.
+- En **Ajustes** podés cambiar los límites, mostrar un solo proveedor, elegir el idioma, silenciar **Notificaciones de Windows**, elegir **Tema oscuro** y activar o desactivar **Iniciar con Windows**. Los importes son estimaciones en USD.
+- Tus preferencias se guardan en `config.json` junto al programa. Si vas a actualizarlo, primero elegí **Salir** y conservá ese archivo. Si cambiás de carpeta, abrí la app una vez desde la nueva ubicación para corregir el inicio automático y volvé a crear los accesos directos.
 
 ## Modificar y recompilar
 

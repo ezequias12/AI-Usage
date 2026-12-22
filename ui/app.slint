@@ -227,7 +227,7 @@ export component Dashboard inherits Window {
         }
         if root.settings-open: Settings {
 
-            width: min(470px, root.width - 24px); height: min(594px, root.height - 20px);
+            width: min(520px, root.width - 24px); height: min(self.full-height, root.height - 20px);
             initial: root.prefs; error: root.settings-error;
             cancel => { root.settings-open = false; }
             about => { root.about-open = true; }
