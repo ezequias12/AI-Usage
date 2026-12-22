@@ -1,5 +1,5 @@
 use crate::{
-    model::{Event, Providers, SOURCES, Source, cents},
+    model::{Event, Providers, SOURCES, Source, cents, shown},
     settings::Settings,
 };
 use chrono::{DateTime, Datelike, Days, Local, Months, NaiveDate};
@@ -144,7 +144,8 @@ impl Range {
                 continue;
             }
             target[p].add(e, true);
-            if !e.known_rate {
+            // Claude Code logs free placeholders under a made-up model name.
+            if !e.known_rate && e.usd > 0. {
                 unknown.insert(format!("{}:{}", p.key(), e.model));
             }
             models
@@ -218,8 +219,8 @@ impl Range {
         json!({
             "generated_at":self.now.format("%Y-%m-%d %H:%M:%S").to_string(),
             "target_date":self.target,"source_filter":self.filter.map_or("all",Source::key),
-            "providers": SOURCES.map(|p|json!({"key":p,"label":p.label(),"short":p.short()})),
-            "daily_budget_usd":cents(settings.budgets.antigravity+settings.budgets.claude),
+            "providers": shown(settings.only()).map(|p|json!({"key":p,"label":p.label(),"short":p.short()})).collect::<Vec<_>>(),
+            "daily_budget_usd":cents(shown(settings.only()).map(|p|settings.budgets[p]).sum()),
             "budgets":settings.budgets,"monthly_budgets":settings.monthly_budgets,
             "alert_thresholds":settings.alert_thresholds,"unknown_rate_models":unknown,
             "months":self.months(events,settings),"target_day":target_day,

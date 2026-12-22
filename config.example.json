@@ -1,7 +1,11 @@
 {
-  "budgets": {"antigravity": 4.50, "claude": 4.50},
+  "providers": {"antigravity": true, "claude": true},
+  "budgets": {"antigravity": 10.0, "claude": 10.0},
   "monthly_budgets": {"antigravity": 0.0, "claude": 0.0},
   "alert_thresholds": [0.8, 1.0],
   "daily_notifications": true,
+  "check_updates": true,
+  "theme": "light",
+  "language": "es",
   "refresh_seconds": 30
 }

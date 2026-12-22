@@ -6,15 +6,15 @@ Local Windows tray monitor for Claude Code and Antigravity. Rust handles account
 
 To share the app, send `dist/AI-Usage-Portable.zip`. It holds the executable, a short guide in Spanish and the asset licenses. Recipients extract it and open **ai-usage.exe**. They need Windows 10 or 11 x64 and no other software. The rest of this document covers `AI-Usage-Windows-x64.zip`, which adds the source.
 
-Extract the entire ZIP to a writable folder owned by your user. Open **ai-usage.exe**. The monitor works offline. The portable package is also an editable source tree. Its root contains `Cargo.toml`, `Cargo.lock`, `src/`, `ui/`, the build and test scripts and the ready-to-run executable. Being able to use the app does not require a compiler.
+Extract the entire ZIP to a writable folder owned by your user. Open **ai-usage.exe**. The monitor works offline. The interface is in Spanish by default and can be switched to English in **Ajustes**. This document uses the English labels. The portable package is also an editable source tree. Its root contains `Cargo.toml`, `Cargo.lock`, `src/`, `ui/`, the build and test scripts and the ready-to-run executable. Being able to use the app does not require a compiler.
 
 **Optional installation.** Run `instalar.bat` for shortcuts in the app folder and your Start menu. The app registers its own notification identity on launch. This does not enable startup. The tray and **Settings** both offer **Start with Windows**. For local shortcuts only, run `./install.ps1 -LocalOnly` in PowerShell.
 
-**Upgrades.** Choose **Quit** on the current tray icon before replacing files. Keep your own `config.json` next to the executable. Your usage history remains in your Windows profile. When changing folders, disable startup first, recreate shortcuts and re-enable startup from the new location if desired.
+**Upgrades.** When a newer release exists, the dashboard shows an **Update** button. It downloads `ai-usage.exe` from the GitHub release, compares it with the SHA-256 published by GitHub, replaces the executable and restarts. To do it by hand, choose **Quit** on the current tray icon before replacing files. Keep your own `config.json` next to the executable. Your usage history remains in your Windows profile. When changing folders, disable startup first, recreate shortcuts and re-enable startup from the new location if desired.
 
 ## Daily use
 
-- **AI Usage Tray** starts just the monitor. It checks today's spend every five seconds. The icon is green normally, amber at a warning threshold, red at or over budget and gray after a failed refresh. Hover for totals. Right-click for refresh, compact view, startup and quit.
+- **AI Usage Tray** starts just the monitor. It checks today's spend every five seconds. The icon is a gauge that follows the taskbar color, and its needle shows the budget used by the provider closest to its limit. It turns amber at a warning threshold, red at or over budget and gray after a failed refresh. Hover for a popup with today's spend, both budgets and the last seven days. Right-click for refresh, compact view, startup and quit.
 - **AI Usage** opens the full dashboard. Launching it again focuses the same instance. The window's close button and Alt+F4 release the dashboard. Minimize keeps the window available. **Quit** stops monitoring.
 - Drag the header or logo, double-click to maximize or restore, and drag the edges to resize. **Compact view** shows today across both providers. **Expand dashboard** restores the previous filters and size while the window remains open.
 - Choose 7, 14 or 30 days and switch between stacked bars and areas. Focus a day and use the arrow keys and Enter to select it. Cards compare against the preceding day when available. Cached input is reported separately.
@@ -27,10 +27,14 @@ Settings are saved atomically to `config.json` next to the executable. A missing
 
 | Setting | Meaning |
 | --- | --- |
-| `budgets` | Daily reference USD per provider. Default 4.50 each. Zero means unlimited. |
+| `budgets` | Daily reference USD per provider. Default 10 each. Zero means unlimited. |
 | `monthly_budgets` | Monthly limits. Zero means unlimited. |
 | `alert_thresholds` | Daily fractions, e.g. `[0.8, 1.0]`. Enter percentages in Settings. |
 | `daily_notifications` | Disable to silence warnings and overruns. Bars and tray colors still update. |
+| `providers` | Turn `antigravity` or `claude` off to leave it out of the dashboard, totals, alerts, tray and exports. At least one stays on. |
+| `language` | `es` (default) or `en`. |
+| `check_updates` | Ask GitHub for a newer release at startup and every six hours. |
+| `theme` | `light` (default) or `dark`. Applies to the dashboard, the tray popup and the HTML export. |
 | `refresh_seconds` | Dashboard refresh interval in seconds. Choose 5, 15, 30 (default), or 0 for manual updates. The independent tray scan still runs every five seconds. |
 
 The running monitor remembers crossed thresholds for each provider until the local date changes. Re-enabling notifications does not replay muted crossings. Restarting the application resets this in-memory state.
@@ -44,7 +48,7 @@ The app reads these locations under the current Windows profile.
 
 The scanner indexes usage metadata in memory. It checks file signatures, reads appended records after validating the previous tail and re-reads changed or truncated files when necessary. For Claude it keeps the final streamed row for a request and deduplicates copied requests across files. Antigravity thinking tokens are approximated from character counts. Costs are estimates using the ordered tables in `rates.json`. Unknown models use the last entry and are flagged in the dashboard. Rebuild after changing rates.
 
-The dashboard sends requests to the scanner on a local worker thread. No HTTP port is opened. The portable archive uses an explicit file list that excludes logs, settings, usage exports and compiled dependencies.
+The dashboard sends requests to the scanner on a local worker thread. No HTTP port is opened. The only network requests go to GitHub, to read the latest release and to download it after you choose **Update**. They carry no usage data. The portable archive uses an explicit file list that excludes logs, settings, usage exports and compiled dependencies.
 
 ## Command line
 
@@ -72,7 +76,8 @@ Double-clicking `empaquetar.bat` runs the first command and pauses to show the r
 
 - Edit `ui/*.slint` for layout and `src/desktop.rs` for window interactions. `src/view.rs` converts report data to presentation models. `src/instance.rs` forwards launches through Windows events.
 - `src/scanner.rs`, `src/model.rs`, `src/pricing.rs` and `src/report.rs` implement parsing and accounting. Update `rates.json` and rebuild to change rates.
-- `src/worker.rs` schedules independent dashboard and tray scans. `src/tray.rs`, `src/monitor.rs`, `src/startup.rs` and `src/settings.rs` handle notifications and preferences.
+- `src/worker.rs` schedules independent dashboard and tray scans. `src/tray.rs`, `src/icon.rs`, `src/popup.rs`, `src/monitor.rs`, `src/startup.rs` and `src/settings.rs` handle the tray, notifications and preferences. Colors for both themes are in `Theme` in `ui/common.slint`.
+- `src/lang.rs` and `Lang` in `ui/common.slint` choose between the Spanish and English texts, written side by side. `src/update.rs` finds and installs releases.
 - `src/snapshot.rs` renders the report with `ui/snapshot.css`. `ui/fonts/OFL.txt` covers Geist fonts. Lucide and Feather notices are in `ui/icons/LICENSE.txt`. Slint attribution is in **About AI Usage**.
 
 ## Checks and distribution

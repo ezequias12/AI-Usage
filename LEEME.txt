@@ -22,15 +22,21 @@ bloquea, consultá con sistemas.
 
 PARA TENER EN CUENTA
 - La X cierra el panel, pero el monitor sigue en la bandeja, junto al reloj.
-  Para salir: clic derecho en el ícono > Quit.
-- En Settings podés cambiar los presupuestos (0 = sin límite), silenciar los
-  avisos y activar Start with Windows.
+  Para salir: clic derecho en el ícono > Salir.
+- Pasá el mouse por el ícono para ver el gasto de hoy y de la última semana.
+- El límite inicial es de 10 USD por día para cada proveedor. En Ajustes podés
+  cambiarlo (vacío = sin límite), mostrar solo Claude o solo Antigravity,
+  silenciar los avisos, elegir el tema oscuro, pasar a inglés y activar
+  Iniciar con Windows.
 - Los ajustes se guardan en config.json, al lado del programa. No compartas
   ese archivo: pasá siempre el ZIP original.
-- Todo se lee en tu PC. No se envía nada a internet.
+- Todo se lee en tu PC y tus datos no se envían a ningún lado. El programa solo
+  consulta en GitHub si hay una versión nueva. Podés apagarlo en Ajustes.
 
 PARA ACTUALIZAR
-Elegí Quit y reemplazá ai-usage.exe por el nuevo. Conservá config.json.
+Cuando haya una versión nueva, el panel muestra el botón Actualizar: la baja,
+la verifica y reinicia el programa. Tus ajustes se conservan.
+Para hacerlo a mano: Salir y reemplazá ai-usage.exe. Conservá config.json.
 
 PARA QUITARLO
-Desactivá Start with Windows, elegí Quit y borrá la carpeta.
+Desactivá Iniciar con Windows, elegí Salir y borrá la carpeta.

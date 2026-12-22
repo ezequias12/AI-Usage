@@ -1,13 +1,17 @@
 use crate::{
-    desktop,
-    model::{Providers, SOURCES},
+    desktop, icon,
+    lang::{self, t},
+    model::{Providers, SOURCES, Source, shown},
     monitor::{Reading, Status},
+    settings::Settings,
     startup,
 };
 use tray_icon::{
-    Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent,
+    Icon, MouseButton, MouseButtonState, Rect, TrayIcon, TrayIconBuilder, TrayIconEvent,
     menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem},
 };
+use windows_sys::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXSMICON};
+use winreg::{RegKey, enums::HKEY_CURRENT_USER};
 use winrt_toast_reborn::{Toast, ToastManager};
 
 pub fn notify(message: &str) {
@@ -19,69 +23,121 @@ pub fn notify(message: &str) {
     }
 }
 
-fn badge(icon: &image::RgbaImage, status: Status) -> Vec<u8> {
-    let (w, h) = (icon.width(), icon.height());
-    let mut rgba = icon.as_raw().clone();
-    let color = match status {
-        Status::Ok => [52, 211, 153, 255],
-        Status::Warn => [251, 191, 36, 255],
-        Status::Over => [248, 113, 113, 255],
-        Status::Stale => [148, 163, 184, 255],
-    };
-    let dark = [9, 9, 11, 255];
-    let radius = w.min(h) as i32 / 4;
-    for (i, pixel) in rgba.as_chunks_mut::<4>().0.iter_mut().enumerate() {
-        let dx = (i as u32 % w) as i32 - w as i32 + radius + 2;
-        let dy = (i as u32 / w) as i32 - h as i32 + radius + 2;
-        let d = dx * dx + dy * dy;
-        let mark = status == Status::Over
-            && dx.abs() <= radius / 7
-            && ((-radius / 2..=radius / 6).contains(&dy)
-                || (radius / 3..=radius / 2).contains(&dy));
-        if d <= radius * radius {
-            pixel.copy_from_slice(if mark || d > (radius * 9 / 10).pow(2) {
-                &dark
-            } else {
-                &color
-            });
-        }
-    }
-    rgba
+/// Everything that changes the look of the icon.
+#[derive(Clone, Copy, PartialEq)]
+struct Look {
+    status: Status,
+    /// Percentage of the budget, in steps too small to notice.
+    used: u8,
+    light_taskbar: bool,
+    size: u32,
 }
 
-fn icon(status: Status) -> Result<Icon, Box<dyn std::error::Error>> {
-    let logo = image::load_from_memory(include_bytes!("../app_icon.ico"))?.to_rgba8();
-    Ok(Icon::from_rgba(
-        badge(&logo, status),
-        logo.width(),
-        logo.height(),
-    )?)
+impl Look {
+    fn current(reading: &Reading) -> Self {
+        let light = RegKey::predef(HKEY_CURRENT_USER)
+            .open_subkey(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize")
+            .and_then(|k| k.get_value::<u32, _>("SystemUsesLightTheme"));
+        // Without limits there is nothing to measure, so the needle rests halfway.
+        let used = reading.used().unwrap_or(0.5).clamp(0., 1.);
+        Self {
+            status: reading.status,
+            used: (used * 50.).round() as u8 * 2,
+            light_taskbar: light.is_ok_and(|v| v != 0),
+            // SAFETY: no pointers involved.
+            size: unsafe { GetSystemMetrics(SM_CXSMICON) }.clamp(16, 64) as u32,
+        }
+    }
+
+    /// White or black like the system icons. Color is reserved for warnings.
+    fn ink(self) -> icon::Rgba {
+        match (self.status, self.light_taskbar) {
+            (Status::Stale, _) => [128, 128, 128, 255],
+            (Status::Over, false) => [255, 110, 110, 255],
+            (Status::Over, true) => [196, 43, 28, 255],
+            (Status::Warn, false) => [251, 191, 36, 255],
+            (Status::Warn, true) => [157, 93, 0, 255],
+            (Status::Ok, false) => [255, 255, 255, 255],
+            (Status::Ok, true) => [27, 27, 31, 255],
+        }
+    }
+
+    fn icon(self) -> Result<Icon, tray_icon::BadIcon> {
+        let pixels = icon::gauge(self.ink(), self.used as f32 / 100., self.size);
+        Icon::from_rgba(pixels, self.size, self.size)
+    }
 }
 
 pub struct Tray {
     icon: TrayIcon,
+    menu: Menu,
     lines: Providers<MenuItem>,
     startup: CheckMenuItem,
-    last: Option<Reading>,
+    /// The rest of the entries, in the order of `labels`.
+    entries: [MenuItem; 5],
+    english: bool,
+    only: Option<Source>,
+    look: Look,
+    last: Reading,
+}
+
+fn labels() -> [&'static str; 5] {
+    [
+        t("Abrir panel", "Open dashboard"),
+        t("Vista compacta", "Compact view"),
+        t("Actualizar ahora", "Refresh now"),
+        t("Acerca de AI Usage", "About AI Usage"),
+        t("Salir", "Quit"),
+    ]
+}
+
+fn startup_label() -> &'static str {
+    t("Iniciar con Windows", "Start with Windows")
 }
 
 impl Tray {
-    pub fn update(&mut self, reading: Reading) -> Result<(), Box<dyn std::error::Error>> {
-        if self
-            .last
-            .as_ref()
-            .is_none_or(|r| r.status != reading.status)
-        {
-            self.icon.set_icon(Some(icon(reading.status)?))?;
+    fn translate(&mut self) {
+        self.english = lang::english();
+        for (entry, label) in self.entries.iter().zip(labels()) {
+            entry.set_text(label);
         }
-        if self.last.as_ref() != Some(&reading) {
-            self.icon.set_tooltip(Some(&reading.tooltip))?;
-            for p in SOURCES {
-                if !reading.lines[p].is_empty() {
-                    self.lines[p].set_text(&reading.lines[p]);
+        self.startup.set_text(startup_label());
+        for p in SOURCES {
+            self.lines[p].set_text(self.last.line(p));
+        }
+    }
+
+    /// Leave only the providers in use at the top of the menu.
+    fn show_lines(&mut self, only: Option<Source>) -> Result<(), tray_icon::menu::Error> {
+        for p in shown(self.only) {
+            self.menu.remove(&self.lines[p])?;
+        }
+        for (i, p) in shown(only).enumerate() {
+            self.menu.insert(&self.lines[p], i)?;
+        }
+        self.only = only;
+        Ok(())
+    }
+
+    pub fn update(&mut self, reading: Reading) -> Result<(), Box<dyn std::error::Error>> {
+        let look = Look::current(&reading);
+        if look != self.look {
+            self.icon.set_icon(Some(look.icon()?))?;
+            self.look = look;
+        }
+        if reading.status != Status::Stale && self.only != reading.only {
+            self.show_lines(reading.only)?;
+        }
+        if self.last != reading {
+            if reading.status != Status::Stale {
+                for p in SOURCES {
+                    self.lines[p].set_text(reading.line(p));
                 }
             }
-            self.last = Some(reading);
+            self.last = reading;
+        }
+        if self.english != lang::english() {
+            self.translate();
         }
         let enabled = startup::enabled();
         if self.startup.is_checked() != enabled {
@@ -90,58 +146,78 @@ impl Tray {
         Ok(())
     }
 
-    pub fn install() -> Result<Self, Box<dyn std::error::Error>> {
+    pub fn reading(&self) -> &Reading {
+        &self.last
+    }
+
+    pub fn rect(&self) -> Option<Rect> {
+        self.icon.rect()
+    }
+
+    pub fn install(settings: &Settings) -> Result<Self, Box<dyn std::error::Error>> {
         let item = |id: &str, label: &str, enabled| MenuItem::with_id(id, label, enabled, None);
         let lines = Providers {
-            antigravity: item("agy", "AGY today…", false),
-            claude: item("claude", "Claude today…", false),
+            antigravity: item("agy", "AGY…", false),
+            claude: item("claude", "Claude…", false),
         };
-        let startup = CheckMenuItem::with_id(
-            "startup",
-            "Start with Windows",
-            true,
-            startup::enabled(),
-            None,
-        );
+        let startup =
+            CheckMenuItem::with_id("startup", startup_label(), true, startup::enabled(), None);
+        let labels = labels();
+        let ids = ["show", "compact", "refresh", "about", "quit"];
+        let entries = std::array::from_fn(|i| item(ids[i], labels[i], true));
+        let [show, compact, refresh, about, quit] = &entries;
         let menu = Menu::with_items(&[
             &lines.antigravity,
             &lines.claude,
             &PredefinedMenuItem::separator(),
-            &item("show", "Open dashboard", true),
-            &item("compact", "Compact view", true),
-            &item("refresh", "Refresh now", true),
+            show,
+            compact,
+            refresh,
             &startup,
-            &item("about", "About AI Usage", true),
+            about,
             &PredefinedMenuItem::separator(),
-            &item("quit", "Quit", true),
+            quit,
         ])?;
+        let last = Reading::default();
+        let look = Look::current(&last);
         let icon = TrayIconBuilder::new()
-            .with_tooltip("AI Usage · Reading logs…")
-            .with_icon(icon(Status::Stale)?)
-            .with_menu(Box::new(menu))
+            .with_icon(look.icon()?)
+            .with_menu(Box::new(menu.clone()))
             .with_menu_on_left_click(false)
             .build()?;
         MenuEvent::set_event_handler(Some(std::sync::Arc::new(|event: MenuEvent| {
             desktop::post(event.id().as_ref())
         })));
-        TrayIconEvent::set_event_handler(Some(|event: TrayIconEvent| {
-            if matches!(
-                event,
-                TrayIconEvent::Click {
-                    button: MouseButton::Left,
-                    button_state: MouseButtonState::Up,
-                    ..
+        // The popup replaces the native tooltip, which cannot hold a chart.
+        TrayIconEvent::set_event_handler(Some(|event: TrayIconEvent| match event {
+            TrayIconEvent::Enter { .. } => desktop::post("enter"),
+            TrayIconEvent::Move { .. } => desktop::post("hover"),
+            TrayIconEvent::Leave { .. } => desktop::post("leave"),
+            TrayIconEvent::Click {
+                button,
+                button_state,
+                ..
+            } => {
+                desktop::post("dismiss");
+                if button == MouseButton::Left && button_state == MouseButtonState::Up {
+                    desktop::post("show");
                 }
-            ) {
-                desktop::post("show");
             }
+            _ => {}
         }));
-        Ok(Self {
+        let mut tray = Self {
             icon,
+            menu,
             lines,
             startup,
-            last: None,
-        })
+            entries,
+            english: lang::english(),
+            only: None,
+            look,
+            last,
+        };
+        tray.show_lines(settings.only())?;
+        Ok(tray)
     }
 }
 
@@ -149,14 +225,20 @@ impl Tray {
 mod tests {
     use super::*;
     #[test]
-    fn distinct_badges_leave_the_logo_intact() {
-        let icon = image::RgbaImage::new(64, 64);
-        let mut pixels = std::collections::HashSet::new();
-        for s in [Status::Ok, Status::Warn, Status::Over, Status::Stale] {
-            let image = badge(&icon, s);
-            assert_eq!(&image[..4], &[0; 4]);
-            pixels.insert(image.to_vec());
+    fn color_marks_warnings_and_is_readable_on_both_taskbars() {
+        let mut inks = std::collections::HashSet::new();
+        for status in [Status::Ok, Status::Warn, Status::Over] {
+            for light_taskbar in [false, true] {
+                let look = Look {
+                    status,
+                    light_taskbar,
+                    used: 50,
+                    size: 16,
+                };
+                assert!(look.icon().is_ok());
+                inks.insert(look.ink());
+            }
         }
-        assert_eq!(pixels.len(), 4);
+        assert_eq!(inks.len(), 6);
     }
 }

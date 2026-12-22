@@ -1,6 +1,6 @@
 [package]
 name = "ai-usage"
-version = "1.0.0"
+version = "1.1.0"
 edition = "2024"
 description = "Local usage monitor for Claude Code and Antigravity"
 publish = false
@@ -21,7 +21,9 @@ slint = { version = "=1.19.1", default-features = false, features = [
 ] }
 tray-icon = { version = "0.27", default-features = false }
 windows-sys = { version = "0.61", features = [
-    "Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Threading"
+    "Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi",
+    "Win32_Networking_WinHttp", "Win32_Security", "Win32_Security_Cryptography", "Win32_Storage_FileSystem",
+    "Win32_System_Threading", "Win32_UI_HiDpi", "Win32_UI_WindowsAndMessaging"
 ] }
 winrt-toast-reborn = "0.3"
 tempfile = "3"

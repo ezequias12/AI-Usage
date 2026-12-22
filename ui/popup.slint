@@ -1,0 +1,57 @@
+import { Theme, Lang, Label, Note } from "common.slint";
+import { Budget, Day } from "types.slint";
+import { BudgetRow, DayBar } from "activity.slint";
+
+// Shown while the pointer rests on the tray icon.
+export component Popup inherits Window {
+    title: "AI Usage popup";
+    no-frame: true;
+    always-on-top: true;
+    background: Theme.panel;
+    default-font-family: "Geist"; default-font-size: 13px;
+    width: 300px; height: 186px + 66px * budgets.length;
+    in property <string> total;
+    in property <string> updated;
+    in property <string> state;
+    // 0 normal, 1 near a limit, 2 over a limit.
+    in property <int> level;
+    in property <[Budget]> budgets;
+    in property <[Day]> days;
+    in property <string> week;
+    in property <string> message;
+    private property <length> pad: 16px;
+    private property <length> inner: self.width - 2 * pad;
+    private property <color> tone: level == 2 ? Theme.danger : level == 1 ? Theme.warn : Theme.good;
+
+    Note { x: root.pad; y: 13px; height: 18px; text: Lang.t("Gastado hoy", "Spent today"); }
+    if root.message == "": Note { x: root.pad; y: 13px; width: root.inner; height: 18px; text: root.updated; horizontal-alignment: right; }
+    if root.message != "": Label {
+        x: root.pad; y: 40px; width: root.inner; height: 80px;
+        text: root.message; wrap: word-wrap; vertical-alignment: top; color: Theme.secondary;
+    }
+    if root.message == "": Rectangle {
+        x: root.pad; y: 0; width: root.inner;
+        Label { x: 0; y: 31px; height: 36px; text: root.total; font-size: 28px; font-weight: 650; letter-spacing: -1px; }
+        if root.state != "": HorizontalLayout {
+            y: 40px; width: parent.width; height: 20px; alignment: end; spacing: 6px;
+            Rectangle { width: 8px; Rectangle { height: 8px; border-radius: 4px; background: root.tone; } }
+            Note { text: root.state; color: root.tone; font-weight: 600; }
+        }
+        for item[i] in root.budgets: BudgetRow { x: 0; y: 80px + i * 66px; width: parent.width; item: item; tight: true; }
+        property <length> week-y: 80px + root.budgets.length * 66px;
+        Rectangle { y: parent.week-y; height: 1px; background: Theme.line; }
+        Note { x: 0; y: parent.week-y + 8px; height: 18px; text: Lang.t("Últimos 7 días", "Last 7 days"); }
+        Note { y: parent.week-y + 8px; width: parent.width; height: 18px; text: root.week; horizontal-alignment: right; color: Theme.secondary; }
+        for day[i] in root.days: Rectangle {
+            property <length> step: root.inner / max(1, root.days.length);
+            x: i * self.step; y: parent.week-y + 32px; width: self.step; height: 58px;
+            Rectangle { y: 40px; width: 24px; height: 1px; background: Theme.line; }
+            DayBar { width: 24px; full: 40px; agy: day.agy; claude: day.claude; y: 40px - self.height; }
+            Note {
+                y: 43px; height: 15px; width: parent.width; font-size: 11px; horizontal-alignment: center;
+                text: day.label; color: day.selected ? Theme.text : Theme.muted; font-weight: day.selected ? 650 : 400;
+            }
+        }
+    }
+    Rectangle { border-width: 1px; border-color: Theme.raised-line; border-radius: 8px; }
+}

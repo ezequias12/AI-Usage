@@ -1,4 +1,4 @@
-import { Theme, Label, Note, Card, Action, Hit, Provider, Heading, Glyph, Progress, ScrollPane } from "common.slint";
+import { Theme, Lang, Label, Note, Card, Action, Hit, Provider, Heading, Glyph, Progress, ScrollPane } from "common.slint";
 import { Report, UsageRow } from "types.slint";
 
 export component Month inherits Card {
@@ -10,7 +10,7 @@ export component Month inherits Card {
     private property <length> bottom: top + (narrow ? 164px : 68px) + (report.pace != "" ? 48px : 0px);
     height: bottom + pad + (expanded ? 44px + 48px * report.history.length : 0px);
     Heading {
-        x: root.pad; y: root.pad; title: "Monthly overview";
+        x: root.pad; y: root.pad; title: Lang.t("Resumen mensual", "Monthly overview");
         caption: root.narrow ? "" : root.report.month;
         icon: @image-url("icons/CalendarDays.svg");
     }
@@ -18,9 +18,9 @@ export component Month inherits Card {
     Action {
         plain: true; x: root.width - self.width - root.pad; y: root.width < 390px ? 37px : root.pad - 3px;
         height: 30px; width: 156px;
-        title: "    Monthly breakdown";
-        Glyph { x: 4px; width: 14px; source: @image-url("icons/down.svg"); transform-rotation: root.expanded ? 0deg : -90deg; tint: #b4b4ff; }
-        ink: #b4b4ff;
+        title: Lang.t("    Detalle por mes", "    Monthly breakdown");
+        Glyph { x: 4px; width: 14px; source: @image-url("icons/down.svg"); transform-rotation: root.expanded ? 0deg : -90deg; tint: Theme.accent; }
+        ink: Theme.accent;
         clicked => { root.expanded = !root.expanded; }
     }
     for item[i] in root.report.summary: Rectangle {
@@ -45,9 +45,9 @@ export component Month inherits Card {
     if root.report.pace != "": Rectangle {
         x: root.pad; y: root.bottom - 34px; width: root.width - 2 * root.pad; height: 34px;
         Note { width: parent.width; y: 0; height: 19px; text: root.report.pace; }
-        if root.report.elapsed >= 0: Note { width: parent.width; y: 0; height: 19px; horizontal-alignment: right; text: round(root.report.elapsed * 100) + "% of month elapsed"; }
+        if root.report.elapsed >= 0: Note { width: parent.width; y: 0; height: 19px; horizontal-alignment: right; text: round(root.report.elapsed * 100) + Lang.t("% del mes transcurrido", "% of month elapsed"); }
         Progress { y: 26px; ratio: root.report.used; tint: root.report.used > 1 ? Theme.danger : Theme.accent; }
-        if root.report.elapsed >= 0: Rectangle { x: root.report.elapsed * (parent.width - 2px); y: 23px; width: 2px; height: 13px; background: white; }
+        if root.report.elapsed >= 0: Rectangle { x: root.report.elapsed * (parent.width - 2px); y: 23px; width: 2px; height: 13px; background: Theme.text; }
     }
     if root.expanded: ScrollPane {
         x: root.pad; y: root.bottom + 8px; width: root.width - 2 * root.pad; height: root.height - self.y - 8px;
@@ -57,7 +57,7 @@ export component Month inherits Card {
             width: max(root.width - 2 * root.pad, 110px + root.report.month-headings.length * 190px);
             x: 0;
             property <length> column-width: (self.width - 110px) / max(1, root.report.month-headings.length);
-            Note { x: 0; y: 0; height: 32px; text: "Month"; }
+            Note { x: 0; y: 0; height: 32px; text: Lang.t("Mes", "Month"); }
             for header[i] in root.report.month-headings: Note {
                 x: 110px + history.column-width * i; width: history.column-width; y: 0; height: 32px; text: header; horizontal-alignment: right;
                 color: header == "Claude" ? Theme.claude : header == "Antigravity" ? Theme.agy : Theme.secondary;
@@ -92,46 +92,46 @@ component Row inherits Rectangle {
     property <length> name-x: detail ? 68px : self.width < 600px ? 94px : 104px;
     property <length> tail: session ? 316px : detail ? 450px : self.width < 600px ? 312px : 333px;
     Rectangle { height: 1px; y: root.height - 1px; background: Theme.line; }
-    if root.header || root.detail: Note { x: 0; text: root.header ? (root.detail ? "Hour" : "Source") : root.record.time; }
+    if root.header || root.detail: Note { x: 0; text: root.header ? (root.detail ? Lang.t("Hora", "Hour") : Lang.t("Origen", "Source")) : root.record.time; }
     if !root.header && !root.detail: Provider { name: root.record.source; x: 0; width: 100px; small: true; colored: true; }
     Label {
         x: root.name-x; width: root.width - root.tail - self.x - 4px;
-        text: root.header ? (root.session ? "Session" : "Model") : root.record.name;
+        text: root.header ? (root.session ? Lang.t("Sesión", "Session") : Lang.t("Modelo", "Model")) : root.record.name;
         font-size: root.header ? 12px : 13px;
         font-weight: root.header ? 400 : 500;
         color: root.header ? Theme.muted : root.record.unknown ? Theme.warn : Theme.text;
     }
     if root.session: Cell {
         x: root.width - 310px; width: 54px; horizontal-alignment: left; header: root.header;
-        text: root.header ? "Last" : root.record.time;
+        text: root.header ? Lang.t("Última", "Last") : root.record.time;
     }
     Cell {
         x: root.width - (root.session ? 259px : root.tail); width: 53px; header: root.header;
-        text: root.header ? "Calls" : root.record.calls;
+        text: root.header ? Lang.t("Llamadas", "Calls") : root.record.calls;
     }
     if root.session: Cell {
         x: root.width - 201px; width: 129px; header: root.header;
-        text: root.header ? "In / Cache" : root.record.input + " / " + root.record.cache;
+        text: root.header ? Lang.t("Entrada / Caché", "In / Cache") : root.record.input + " / " + root.record.cache;
     }
     if !root.session: Cell {
         x: root.width - root.tail + 57px; width: 57px; header: root.header;
-        text: root.header ? "In" : root.record.input;
+        text: root.header ? Lang.t("Entrada", "In") : root.record.input;
     }
     if !root.session: Cell {
         x: root.width - root.tail + 119px; width: root.tail < 320px ? 60px : 73px; header: root.header;
-        text: root.header ? "Cache" : root.record.cache;
+        text: root.header ? Lang.t("Caché", "Cache") : root.record.cache;
     }
     if root.detail: Cell {
         x: root.width - 252px; width: 58px; header: root.header;
-        text: root.header ? "Write" : root.record.writes;
+        text: root.header ? Lang.t("Escrit.", "Write") : root.record.writes;
     }
     if root.detail: Cell {
         x: root.width - 191px; width: 58px; header: root.header;
-        text: root.header ? "Think" : root.record.thinking;
+        text: root.header ? Lang.t("Razon.", "Think") : root.record.thinking;
     }
     if !root.session: Cell {
         x: root.width - 132px; width: 60px; header: root.header;
-        text: root.header ? "Out" : root.record.output;
+        text: root.header ? Lang.t("Salida", "Out") : root.record.output;
     }
     Cell {
         x: root.width - 68px; width: 68px; header: root.header;
@@ -155,11 +155,11 @@ export component Table inherits Card {
     height: table-height + 40px + pad * 2 + (table-width > self.width - 2 * pad ? 12px : 0px);
     Heading {
         x: root.pad; y: root.pad; width: root.width - 2 * root.pad;
-        title: root.detail ? "" : root.sessions ? "Top sessions" : "By model";
+        title: root.detail ? "" : root.sessions ? Lang.t("Sesiones principales", "Top sessions") : Lang.t("Por modelo", "By model");
         icon: root.sessions || root.detail ? @image-url("icons/MessagesSquare.svg") : @image-url("icons/Layers.svg");
     }
     if root.detail: Label { x: root.pad + 25px; y: root.pad; height: 24px; width: root.width - 2 * root.pad - 62px; text: root.title; font-size: 14px; font-weight: 600; }
-    if root.detail: Action { x: root.width - root.pad - 30px; y: root.pad - 3px; width: 30px; height: 30px; hint: "Close session detail"; icon: @image-url("icons/close.svg"); clicked => { root.close(); } }
+    if root.detail: Action { x: root.width - root.pad - 30px; y: root.pad - 3px; width: 30px; height: 30px; hint: Lang.t("Cerrar el detalle", "Close session detail"); icon: @image-url("icons/close.svg"); clicked => { root.close(); } }
     if !root.detail: Note { x: root.pad; y: root.pad; height: 24px; width: root.width - 2 * root.pad; text: root.date; horizontal-alignment: right; }
     ScrollPane {
         x: root.pad; y: root.pad + 40px; width: root.width - root.pad * 2; height: root.height - self.y - root.pad;
@@ -167,10 +167,10 @@ export component Table inherits Card {
         Row { x: 0; y: 0; height: 38px; width: root.table-width; header: true; session: root.sessions; detail: root.detail; }
         for row[i] in root.rows: Rectangle {
             x: 0; y: 38px + i * 40px; width: root.table-width; height: 40px;
-            background: root.sessions && root.selection == row.source + "/" + row.id ? #24243b : transparent;
+            background: root.sessions && root.selection == row.source + "/" + row.id ? Theme.accent.with-alpha(0.12) : transparent;
             Row { record: row; session: root.sessions; detail: root.detail; }
             if root.sessions: Rectangle {
-                background: select-row.hovered ? #ffffff0c : transparent;
+                background: select-row.hovered ? Theme.glow : transparent;
                 border-color: select-row.keyboard ? Theme.accent : transparent; border-width: 1px; border-radius: 5px;
                 select-row := Hit {
                     accessible-label: row.source + " " + row.name + " " + row.cost;

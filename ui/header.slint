@@ -1,10 +1,12 @@
-import { Theme, Label, Note, Action, Group, Glyph } from "common.slint";
+import { Theme, Lang, Label, Note, Action, Group, Glyph } from "common.slint";
 
 export component Header inherits Rectangle {
     in property <string> status;
     in property <bool> failed;
     in property <bool> busy;
     in property <string> source;
+    // Set when a single provider is in use. There is nothing to filter then.
+    in property <string> only;
     in property <int> interval;
     in property <bool> compact;
     in property <bool> maximized;
@@ -18,7 +20,7 @@ export component Header inherits Rectangle {
     private property <bool> tiny: self.width < 590px;
     private property <length> btn: tiny ? 28px : tight ? 30px : 34px;
     private property <length> spacing: tight ? 4px : 8px;
-    height: compact ? 62px : tiny ? 151px : wrap ? 111px : 78px;
+    height: compact ? 62px : tiny ? (only == "" ? 151px : 104px) : wrap ? (only == "" ? 111px : 64px) : 78px;
     background: Theme.base;
     TouchArea {
         property <bool> moving;
@@ -48,15 +50,15 @@ export component Header inherits Rectangle {
         }
         Note {
             x: root.compact ? 50px : 63px; width: max(1px, parent.width - self.x); y: 24px; height: 20px;
-            text: root.compact && root.width < 430px ? (root.failed ? "Error" : root.busy ? "Reading…" : "Live") : root.status;
+            text: root.compact && root.width < 430px ? (root.failed ? "Error" : root.busy ? Lang.t("Leyendo…", "Reading…") : Lang.t("En vivo", "Live")) : root.status;
         }
     }
-    if !root.compact: Group {
+    if !root.compact && root.only == "": Group {
         y: root.wrap ? root.height - 46px : (root.height - self.height) / 2;
         x: root.wrap ? root.pad : (buttons.x + root.pad + 170px - self.width) / 2;
         width: root.wrap ? root.width - root.pad * 2 : root.tight ? 235px : 258px;
         Action {
-            x: 4px; width: parent.width * 0.18 - 4px; height: 29px; title: "All"; plain: true;
+            x: 4px; width: parent.width * 0.18 - 4px; height: 29px; title: Lang.t("Todo", "All"); plain: true;
             selected: root.source == "all"; clicked => { root.choose-source("all"); }
         }
         Action {
@@ -81,22 +83,22 @@ export component Header inherits Rectangle {
         y: root.tiny && !root.compact ? 58px : brand.y + 4px;
         if !root.compact: Action {
             x: 0; width: 100px;
-            title: root.interval == 0 ? "Auto off    " : "Auto " + root.interval + "s    ";
+            title: root.interval == 0 ? "Manual    " : "Auto " + root.interval + "s    ";
             Glyph { x: 78px; width: 14px; source: @image-url("icons/down.svg"); }
-            hint: "Auto-refresh interval"; clicked => { root.menu = !root.menu; }
+            hint: Lang.t("Actualización automática", "Auto-refresh interval"); clicked => { root.menu = !root.menu; }
         }
         Action {
             x: root.compact ? 0px : 100px + root.spacing;
             icon: @image-url("icons/RefreshCw.svg"); icon-color: root.busy ? Theme.accent : Theme.secondary;
-            hint: root.failed ? "Retry" : "Refresh"; clicked => { root.action("refresh"); }
+            hint: root.failed ? Lang.t("Reintentar", "Retry") : Lang.t("Actualizar datos", "Refresh"); clicked => { root.action("refresh"); }
         }
         Action {
             x: root.compact ? buttons.advance : 100px + root.spacing + buttons.advance;
-            width: buttons.settings-width; title: self.width > 40px ? "Settings" : "";
-            icon: @image-url("icons/Settings2.svg"); hint: "Settings"; clicked => { root.action("settings"); }
+            width: buttons.settings-width; title: self.width > 40px ? Lang.t("Ajustes", "Settings") : "";
+            icon: @image-url("icons/Settings2.svg"); hint: Lang.t("Ajustes", "Settings"); clicked => { root.action("settings"); }
         }
         if !root.compact: Action {
-            x: parent.width - 36px; hint: "Compact view"; icon: @image-url("icons/Minimize2.svg");
+            x: parent.width - 36px; hint: Lang.t("Vista compacta", "Compact view"); icon: @image-url("icons/Minimize2.svg");
             clicked => { root.action("compact"); }
         }
     }
@@ -106,25 +108,25 @@ export component Header inherits Rectangle {
         Rectangle { x: 0; width: 1px; height: 28px; background: Theme.line; }
         Action {
             x: parent.width - 3 * root.btn - 4px; width: root.btn; height: 32px;
-            plain: true; hint: "Minimize"; icon: @image-url("icons/minimize.svg"); clicked => { root.action("minimize"); }
+            plain: true; hint: Lang.t("Minimizar", "Minimize"); icon: @image-url("icons/minimize.svg"); clicked => { root.action("minimize"); }
         }
         Action {
             x: parent.width - 2 * root.btn - 2px; width: root.btn; height: 32px;
-            plain: true; hint: root.maximized ? "Restore" : "Maximize";
+            plain: true; hint: root.maximized ? Lang.t("Restaurar", "Restore") : Lang.t("Maximizar", "Maximize");
             icon: root.maximized ? @image-url("icons/restore.svg") : @image-url("icons/maximize.svg");
             clicked => { root.action("maximize"); }
         }
         Action {
             x: parent.width - root.btn; width: root.btn; height: 32px; plain: true; danger: true;
-            hint: "Close to tray"; icon: @image-url("icons/close.svg"); clicked => { root.action("close"); }
+            hint: Lang.t("Cerrar a la bandeja", "Close to tray"); icon: @image-url("icons/close.svg"); clicked => { root.action("close"); }
         }
     }
     if root.menu: Rectangle {
         x: buttons.x; y: buttons.y + 39px; width: 106px; height: 142px;
-        background: #1b1b21; border-radius: 10px; border-color: #36363f; border-width: 1px;
+        background: Theme.raised; border-radius: 10px; border-color: Theme.raised-line; border-width: 1px;
         for n[i] in [0,5,15,30]: Action {
             y: 5px + 33px * i; height: 32px; width: 96px;
-            title: n == 0 ? "Auto off" : "Auto " + n + "s";
+            title: n == 0 ? "Manual" : "Auto " + n + "s";
             plain: true; selected: root.interval == n;
             clicked => { root.menu = false; root.auto(n); }
         }

@@ -11,6 +11,13 @@ pub enum Source {
 
 pub const SOURCES: [Source; 2] = [Source::Antigravity, Source::Claude];
 
+/// Providers in use. `only` leaves out the other one.
+pub fn shown(only: Option<Source>) -> impl Iterator<Item = Source> {
+    SOURCES
+        .into_iter()
+        .filter(move |&p| only.is_none_or(|o| o == p))
+}
+
 impl Source {
     pub fn key(self) -> &'static str {
         match self {

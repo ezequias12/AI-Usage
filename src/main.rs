@@ -4,9 +4,12 @@ slint::include_modules!();
 
 mod desktop;
 mod files;
+mod icon;
 mod instance;
+mod lang;
 mod model;
 mod monitor;
+mod popup;
 mod pricing;
 mod report;
 mod scanner;
@@ -16,10 +19,12 @@ mod startup;
 #[cfg(test)]
 mod tests;
 mod tray;
+mod update;
 mod view;
 mod worker;
 
 use chrono::Local;
+use lang::t;
 use scanner::Index;
 use settings::Settings;
 use snapshot::snapshot;
@@ -54,33 +59,56 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let config = dir.join("config.json");
     let home = env::home_dir().ok_or("Missing user home directory")?;
     let mut index = Index::new(&home);
+    // A broken file is reported by whoever needs it. Here it only picks the language.
+    lang::set(Settings::load(&config).unwrap_or_default().language);
     let args: Vec<_> = env::args().skip(1).collect();
     let mode = args.first().map(String::as_str).unwrap_or("");
     if args.len() > 1 {
-        return Err("Expected a single option. Use --help.".into());
+        return Err(t(
+            "Usá una sola opción. Probá --help.",
+            "Expected a single option. Use --help.",
+        )
+        .into());
     }
     match mode {
         "--help" | "-h" => println!(
-            "ai-usage.exe [--tray | --compact | --once | --build-html]\n  --tray        Start without a dashboard\n  --compact     Open the compact view\n  --once        Print the 14-day JSON report\n  --build-html  Write usage-snapshot.html beside the app"
+            "{}",
+            t(
+                "ai-usage.exe [--tray | --compact | --once | --build-html]\n  --tray        Inicia sin abrir el panel\n  --compact     Abre la vista compacta\n  --once        Imprime el informe JSON de 14 días\n  --build-html  Guarda usage-snapshot.html junto al programa",
+                "ai-usage.exe [--tray | --compact | --once | --build-html]\n  --tray        Start without a dashboard\n  --compact     Open the compact view\n  --once        Print the 14-day JSON report\n  --build-html  Write usage-snapshot.html beside the app",
+            )
         ),
         "--once" | "--build-html" => {
             let export = mode == "--build-html";
-            let range = report::Range::new(Local::now(), if export { 30 } else { 14 }, None, None)?;
-            let events = index.scan(range.scan_start, range.end, None)?;
-            let data = range.usage(&events, &Settings::load(&config)?);
+            let settings = Settings::load(&config)?;
+            let days = if export { 30 } else { 14 };
+            let range = report::Range::new(Local::now(), days, None, settings.only())?;
+            let events = index.scan(range.scan_start, range.end, range.filter)?;
+            let data = range.usage(&events, &settings);
             if export {
                 settings::atomic_write(
                     &dir.join("usage-snapshot.html"),
-                    snapshot(&data).as_bytes(),
+                    snapshot(&data, settings.theme).as_bytes(),
                 )?;
             } else {
                 println!("{}", serde_json::to_string_pretty(&data)?);
             }
         }
-        "" | "--tray" | "--compact" => {
-            desktop::run(config, index, mode == "--tray", mode == "--compact")?
+        "" | "--tray" | "--compact" | update::RESTARTED => {
+            let exe = env::current_exe()?;
+            if desktop::run(config, index, mode)? {
+                std::process::Command::new(exe)
+                    .arg(update::RESTARTED)
+                    .spawn()?;
+            }
         }
-        _ => return Err("Unknown option. Use --help.".into()),
+        _ => {
+            return Err(t(
+                "Opción desconocida. Probá --help.",
+                "Unknown option. Use --help.",
+            )
+            .into());
+        }
     }
     Ok(())
 }

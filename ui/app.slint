@@ -1,12 +1,14 @@
 import "fonts/geist.ttf";
 import "fonts/geist-mono.ttf";
 import { Palette } from "std-widgets.slint";
-import { Theme, Label, Note, Action, Card, ScrollPane } from "common.slint";
+import { Theme, Lang, Label, Note, Action, Card, ScrollPane } from "common.slint";
 import { Report, UsageRow, Preferences } from "types.slint";
 import { Metrics, Chart, Budgets } from "activity.slint";
 import { Month, Table } from "details.slint";
 import { Header } from "header.slint";
 import { Settings, About } from "preferences.slint";
+export { Theme, Lang } from "common.slint";
+export { Popup } from "popup.slint";
 export { Plots, Metric, Day, Budget, Summary, MonthRow, UsageRow, Report, Preferences } from "types.slint";
 
 component ResizeHandle inherits TouchArea {
@@ -25,11 +27,23 @@ export component Dashboard inherits Window {
     preferred-width: 1280px; preferred-height: 880px;
     min-width: 360px; min-height: 492px;
     default-font-family: "Geist"; default-font-size: 14px;
-    init => { Palette.color-scheme = ColorScheme.dark; }
+    private property <bool> dark: Theme.dark;
+    function scheme() { Palette.color-scheme = root.dark ? ColorScheme.dark : ColorScheme.light; }
+    init => { root.scheme(); }
+    changed dark => { root.scheme(); }
     in property <Report> report;
     in property <[float]> agy-series;
     in property <[float]> claude-series;
     in property <string> source: "all";
+    // Set when a single provider is in use.
+    in property <string> only;
+    private property <string> shown: only != "" ? only : source;
+    in property <string> version;
+    in property <string> new-version;
+    in property <bool> updating;
+    in property <int> update-progress;
+    in property <string> update-error;
+    private property <length> notice: new-version == "" ? 0px : 50px + gap;
     in property <int> range: 14;
     in property <bool> compact;
     in property <bool> busy;
@@ -57,7 +71,7 @@ export component Dashboard inherits Window {
     private property <length> gap: compact || self.width < 840px ? 12px : 16px;
     private property <length> pad: compact ? 14px : max(16px, self.width * 0.025, (self.width - 1558px) / 2);
     private property <length> frame: self.width - 2 * pad;
-    private property <string> date: report.today ? "Today" : report.date;
+    private property <string> date: report.today ? Lang.t("Hoy", "Today") : report.date;
     private property <bool> historical: !report.today && report.date != "" && !compact;
     private property <bool> ready: report.metrics.length > 0;
     public function reset-scroll() { pane.scroll-to(0px); }
@@ -86,23 +100,39 @@ export component Dashboard inherits Window {
 
             y: top.height; height: root.height - self.y;
             content-height: body.y + body.height + 20px;
+            if root.new-version != "": Card {
+                x: root.pad; width: root.frame; y: 0; height: 50px;
+                background: Theme.hero-start; border-color: Theme.hero-line;
+                Label {
+                    x: 14px; width: parent.width - 140px; wrap: word-wrap;
+                    color: root.update-error != "" ? Theme.danger : Theme.text;
+                    text: root.update-error != "" ? root.update-error
+                        : root.updating ? Lang.t("Descargando la versión ", "Downloading version ") + root.new-version + "… " + root.update-progress + "%"
+                        : Lang.t("Hay una versión nueva: ", "New version available: ") + root.new-version;
+                }
+                Action {
+                    visible: !root.updating; x: parent.width - 114px; width: 104px; title: Lang.t("Actualizar", "Update");
+                    ink: Theme.on-accent; background: self.hovered ? Theme.accent-hover : Theme.accent;
+                    clicked => { root.action("update"); }
+                }
+            }
             if root.error != "": Card {
-                x: root.pad; width: root.frame; y: 0; height: 58px;
-                Label { x: 14px; width: parent.width - 100px; wrap: word-wrap; text: root.error; color: Theme.danger; }
-                Action { width: 64px; x: parent.width - 78px; title: "Retry"; clicked => { root.action("refresh"); } }
+                x: root.pad; width: root.frame; y: root.notice; height: 58px;
+                Label { x: 14px; width: parent.width - 126px; wrap: word-wrap; text: root.error; color: Theme.danger; }
+                Action { width: 92px; x: parent.width - 104px; title: Lang.t("Reintentar", "Retry"); clicked => { root.action("refresh"); } }
             }
             if !root.ready && root.error == "": Card {
-                x: root.pad; width: root.frame; y: 0; height: 140px;
-                Label { width: parent.width; text: "Reading local usage…"; horizontal-alignment: center; color: Theme.secondary; }
+                x: root.pad; width: root.frame; y: root.notice; height: 140px;
+                Label { width: parent.width; text: Lang.t("Leyendo el uso local…", "Reading local usage…"); horizontal-alignment: center; color: Theme.secondary; }
             }
             body := Rectangle {
-                x: root.pad; width: root.frame; y: root.error == "" ? 0px : 70px;
+                x: root.pad; width: root.frame; y: root.notice + (root.error == "" ? 0px : 70px);
                 visible: root.ready;
                 height: root.compact ? expand.y + expand.height : footer.y + footer.height;
                 if root.historical: Card {
                     y: 0; height: 50px;
-                    Label { x: 14px; width: parent.width - 120px; text: "Viewing " + root.report.date + (root.width > 600px ? " · Compared with current budgets" : ""); color: Theme.secondary; }
-                    Action { x: parent.width - 95px; width: 85px; title: "Today"; clicked => { root.choose-date(""); } }
+                    Label { x: 14px; width: parent.width - 120px; text: Lang.t("Viendo el ", "Viewing ") + root.report.date + (root.width > 600px ? Lang.t(" · Comparado con los límites actuales", " · Compared with current budgets") : ""); color: Theme.secondary; }
+                    Action { x: parent.width - 95px; width: 85px; title: Lang.t("Hoy", "Today"); clicked => { root.choose-date(""); } }
                 }
                 if root.report.unknown != "" && !root.compact: Note {
                     y: root.historical ? 50px + root.gap : 0px; height: 32px;
@@ -121,7 +151,7 @@ export component Dashboard inherits Window {
                         x: 0; y: 0;
                         width: activity.stacked ? activity.width : activity.width - budgets.width - root.gap;
                         height: activity.chart-height;
-                        report: root.report; range: root.range; source: root.source;
+                        report: root.report; range: root.range; source: root.shown;
                         area <=> root.area;
                         agy-series: root.agy-series; claude-series: root.claude-series;
                         choose-range(n) => { root.choose-range(n); }
@@ -141,8 +171,8 @@ export component Dashboard inherits Window {
                 }
                 expand := Action {
                     visible: root.compact; y: activity.y + activity.height + 50px; width: parent.width;
-                    icon: @image-url("icons/Maximize2.svg"); title: "Expand dashboard";
-                    ink: #cbcaff; background: self.hovered ? #292945 : #1e1e35;
+                    icon: @image-url("icons/Maximize2.svg"); title: Lang.t("Abrir panel completo", "Expand dashboard");
+                    ink: Theme.accent; background: self.hovered ? Theme.hover : Theme.hero-start;
                     clicked => { root.action("expand"); }
                 }
                 month := Month {
@@ -157,7 +187,7 @@ export component Dashboard inherits Window {
                     height: root.report.empty != "" ? 98px : root.selection == "" ? self.bottom : detail.y + detail.height;
                     if root.report.empty != "": Card {
                         Label { text: root.report.empty; y: 12px; height: 24px; color: Theme.secondary; horizontal-alignment: center; }
-                        Action { y: 46px; width: 156px; title: root.source == "all" ? "Refresh" : "Show all providers"; clicked => { if root.source == "all" { root.action("refresh"); } else { root.choose-source("all"); } } }
+                        Action { y: 46px; width: 190px; title: root.shown == root.only || root.source == "all" ? Lang.t("Actualizar datos", "Refresh") : Lang.t("Ver todos los proveedores", "Show all providers"); clicked => { if root.shown == root.only || root.source == "all" { root.action("refresh"); } else { root.choose-source("all"); } } }
                     }
                     models := Table {
                         visible: root.report.empty == ""; x: 0; y: 0; width: details.column-width; rows: root.report.models; date: root.date;
@@ -173,8 +203,9 @@ export component Dashboard inherits Window {
                     }
                 }
                 footer := Note {
-                    visible: !root.compact; y: details.y + details.height + root.gap; height: 44px;
-                    text: "Estimated costs in USD · Based on local transcripts and reference rates · Antigravity thinking tokens are estimated.";
+                    visible: !root.compact; y: details.y + details.height + root.gap; width: parent.width; height: 44px;
+                    text: Lang.t("Costos estimados en USD · Según los registros locales y tarifas de referencia", "Estimated costs in USD · Based on local transcripts and reference rates")
+                        + (root.only == "claude" ? "" : Lang.t(" · Los tokens de razonamiento de Antigravity son aproximados", " · Antigravity thinking tokens are estimated"));
                     horizontal-alignment: center; wrap: word-wrap;
                 }
             }
@@ -183,29 +214,30 @@ export component Dashboard inherits Window {
         top := Header {
 
             y: 0; pad: root.pad;
-            status: root.error != "" ? "Refresh failed" : root.busy ? "Reading…" : "Live · updated " + root.report.updated;
+            status: root.error != "" ? Lang.t("Error al leer", "Refresh failed") : root.busy ? Lang.t("Leyendo…", "Reading…") : Lang.t("En vivo · ", "Live · updated ") + root.report.updated;
             failed: root.error != ""; busy: root.busy; compact: root.compact; interval: root.interval;
-            source: root.source; maximized: root.maximized; menu <=> root.menu;
+            source: root.source; only: root.only; maximized: root.maximized; menu <=> root.menu;
             action(a) => { root.menu = false; root.action(a); }
             auto(n) => { root.auto(n); }
             choose-source(s) => { root.choose-source(s); }
         }
         if root.modal: Rectangle {
-            background: #0009;
+            background: Theme.shade;
             TouchArea { clicked => { root.dismiss(); } }
         }
         if root.settings-open: Settings {
 
-            width: min(470px, root.width - 24px); height: min(554px, root.height - 20px);
+            width: min(470px, root.width - 24px); height: min(594px, root.height - 20px);
             initial: root.prefs; error: root.settings-error;
             cancel => { root.settings-open = false; }
             about => { root.about-open = true; }
             save(p) => { root.save(p); }
+            appearance => { root.action("appearance"); }
         }
         if root.about-open: Rectangle {
-            background: #0009;
+            background: Theme.shade;
             TouchArea { clicked => { root.about-open = false; } }
-            About { width: min(360px, root.width - 24px); close => { root.about-open = false; } }
+            About { version: root.version; width: min(360px, root.width - 24px); close => { root.about-open = false; } }
         }
     }
     if !root.maximized: Rectangle {

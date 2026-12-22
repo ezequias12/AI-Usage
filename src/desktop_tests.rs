@@ -164,3 +164,117 @@ fn refresh_preference_and_muted_alerts_survive_reopening_without_changing_startu
     assert_eq!(settings::refresh_seconds(&path), 15);
     APP.set(None);
 }
+
+#[test]
+fn theme_and_language_apply_and_persist_without_saving_the_form() {
+    let (dir, ui, rx) = init();
+    let _ = query(&rx);
+    let path = dir.path().join("config.json");
+    on_ui(|app| app.action("settings"));
+    let theme = ui.global::<crate::Theme>();
+    let lang = ui.global::<crate::Lang>();
+    assert!(!theme.get_dark() && !lang.get_english());
+    theme.set_dark(true);
+    lang.set_english(true);
+    on_ui(|app| app.action("appearance"));
+    let saved = Settings::load(&path).unwrap();
+    assert_eq!((saved.theme, saved.language), (Theme::Dark, Language::En));
+    assert!(ui.get_settings_open());
+    assert!(lang::english());
+    assert!(matches!(rx.try_recv(), Ok(Request::RefreshTray)));
+    let _ = query(&rx);
+    // Saving the form later leaves them alone.
+    ui.invoke_save(ui.get_prefs());
+    assert_eq!(Settings::load(&path).unwrap(), saved);
+    on_ui(|app| {
+        app.close();
+        app.show(false).unwrap();
+        let ui = app.window.as_ref().unwrap();
+        assert!(ui.global::<crate::Theme>().get_dark());
+        assert!(ui.global::<crate::Lang>().get_english());
+    });
+    APP.set(None);
+}
+
+#[test]
+fn turning_off_a_provider_drops_its_filter_and_both_cannot_be_off() {
+    let (dir, ui, rx) = init();
+    let _ = query(&rx);
+    ui.invoke_choose_source("antigravity".into());
+    let _ = query(&rx);
+    on_ui(|app| app.action("settings"));
+    let prefs = ui.get_prefs();
+    ui.invoke_save(Preferences {
+        agy_on: false,
+        claude_on: false,
+        ..prefs.clone()
+    });
+    assert!(ui.get_settings_open() && !ui.get_settings_error().is_empty());
+    ui.invoke_save(Preferences {
+        agy_on: false,
+        ..prefs
+    });
+    assert!(!ui.get_settings_open());
+    assert_eq!(ui.get_only(), "claude");
+    let _ = rx.try_recv();
+    assert_eq!(query(&rx).1.source, None);
+    let saved = Settings::load(&dir.path().join("config.json")).unwrap();
+    assert_eq!(saved.only(), Some(Source::Claude));
+    APP.set(None);
+}
+
+#[test]
+fn popup_summarizes_today_and_the_week() {
+    use crate::{
+        Popup,
+        model::Providers,
+        monitor::{Reading, Status},
+    };
+    lang::set(Language::En);
+    i_slint_backend_testing::init_no_event_loop();
+    let ui = Popup::new().unwrap();
+    view::popup(&ui, &Reading::default());
+    assert_eq!(ui.get_message(), "Reading local usage…");
+    let spend = |antigravity, claude| Providers {
+        antigravity,
+        claude,
+    };
+    let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 21).unwrap();
+    let mut reading = Reading {
+        status: Status::Warn,
+        updated: "10:30".into(),
+        spent: spend(1., 9.),
+        caps: spend(0., 10.),
+        warn: 0.8,
+        days: vec![
+            (today.pred_opt().unwrap(), spend(5., 15.)),
+            (today, spend(1., 9.)),
+        ],
+        ..Default::default()
+    };
+    view::popup(&ui, &reading);
+    assert!(ui.get_message().is_empty());
+    assert_eq!(ui.get_total(), "$10.00");
+    assert_eq!(ui.get_week(), "$30.00");
+    assert_eq!(
+        (ui.get_state().as_str(), ui.get_level()),
+        ("Near the limit", 1)
+    );
+    let budgets: Vec<_> = ui.get_budgets().iter().collect();
+    assert_eq!(budgets[0].balance, "Unlimited");
+    assert_eq!(budgets[1].percent, "90%");
+    assert!(budgets[1].warning);
+    let days: Vec<_> = ui.get_days().iter().collect();
+    assert_eq!(days[0].agy + days[0].claude, 1.);
+    assert_eq!((days[1].label.as_str(), days[1].selected), ("Mon", true));
+    assert_eq!(days[1].claude, 0.45);
+    reading.caps = spend(0., 0.);
+    view::popup(&ui, &reading);
+    assert!(ui.get_state().is_empty());
+    lang::set(Language::Es);
+    reading.only = Some(Source::Claude);
+    view::popup(&ui, &reading);
+    assert_eq!(ui.get_budgets().row_count(), 1);
+    assert_eq!(ui.get_budgets().row_data(0).unwrap().balance, "Sin límite");
+    assert_eq!(ui.get_days().row_data(1).unwrap().label, "lun");
+}

@@ -335,7 +335,7 @@ impl Index {
             active.insert(path);
         }
         // Background polls should not invalidate the open report's historical cache.
-        if !self.keep_history && filter.is_none() {
+        if !self.keep_history {
             self.logs.retain(|path, _| active.contains(path));
         }
         let mut seen = HashSet::new();

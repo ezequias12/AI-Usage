@@ -1,16 +1,49 @@
+// Spanish is the default. Both texts go side by side, as in `src/lang.rs`.
+export global Lang {
+    in-out property <bool> english;
+    public pure function t(es: string, en: string) -> string { return english ? en : es; }
+}
+
+// Light is the default. The app sets `dark` from the saved preference.
 export global Theme {
-    out property <color> base: #09090b;
-    out property <color> panel: #121214;
-    out property <color> line: #27272a;
-    out property <color> text: #fafafa;
-    out property <color> muted: #a1a1aa;
-    out property <color> secondary: #b7b7c1;
-    out property <color> accent: #8b8cf8;
-    out property <color> agy: #2dd4bf;
-    out property <color> claude: #fb923c;
-    out property <color> good: #34d399;
-    out property <color> warn: #fbbf24;
-    out property <color> danger: #f87171;
+    in-out property <bool> dark;
+    out property <color> base: dark ? #09090b : #f3f3f5;
+    out property <color> panel: dark ? #121214 : #ffffff;
+    out property <color> well: dark ? #0d0d10 : #e9e9ed;
+    out property <color> raised: dark ? #202026 : #ffffff;
+    out property <color> raised-line: dark ? #42424b : #cfcfd6;
+    out property <color> line: dark ? #27272a : #e1e1e6;
+    out property <color> text: dark ? #fafafa : #1b1b1f;
+    out property <color> muted: dark ? #a1a1aa : #5f5f69;
+    out property <color> secondary: dark ? #b7b7c1 : #494952;
+    out property <color> control-line: dark ? #313137 : #d6d6dc;
+    out property <color> hover: dark ? #232328 : #f0f0f3;
+    out property <color> hover-line: dark ? #45454f : #b9b9c2;
+    out property <color> pressed: dark ? #393941 : #e2e2e7;
+    out property <color> selected: dark ? #28282e : #ffffff;
+    out property <color> selected-line: dark ? #37373e : #cfcfd6;
+    out property <color> track: dark ? #28282e : #e4e4e9;
+    out property <color> off: dark ? #383840 : #a9a9b3;
+    out property <color> thumb: dark ? #41414d : #c2c2ca;
+    out property <color> thumb-hover: dark ? #636377 : #9a9aa6;
+    out property <color> glow: dark ? #ffffff10 : #0000000a;
+    out property <color> shade: dark ? #0009 : #0006;
+    out property <color> accent: dark ? #5ab0f5 : #0067c0;
+    out property <color> accent-hover: dark ? #8ccbfa : #1a79cc;
+    out property <color> on-accent: dark ? #0b1620 : #ffffff;
+    out property <color> hero-start: dark ? #13263b : #e3effb;
+    out property <color> hero-end: dark ? #12171e : #ffffff;
+    out property <color> hero-line: dark ? #274361 : #bcd7f2;
+    out property <color> violet: dark ? #c084fc : #8445c4;
+    out property <color> agy: dark ? #2dd4bf : #0b7f74;
+    out property <color> agy-top: dark ? #45deca : #2fb8a9;
+    out property <color> agy-bottom: dark ? #1bb6a4 : #149a8c;
+    out property <color> claude: dark ? #fb923c : #b9500a;
+    out property <color> claude-top: dark ? #ffa456 : #f29a55;
+    out property <color> claude-bottom: dark ? #e9832e : #e27a2c;
+    out property <color> good: dark ? #34d399 : #16803c;
+    out property <color> warn: dark ? #fbbf24 : #8f5b00;
+    out property <color> danger: dark ? #f87171 : #c42b1c;
 }
 
 export component Label inherits Text {
@@ -34,7 +67,7 @@ export component Card inherits Rectangle {
 
 export component Group inherits Rectangle {
     height: 37px;
-    background: #0d0d10;
+    background: Theme.well;
     border-radius: 11px;
     border-width: 1px;
     border-color: Theme.line;
@@ -92,13 +125,13 @@ export component Action inherits Rectangle {
     in property <bool> selected;
     in property <bool> plain;
     in property <bool> danger;
-    in property <color> ink: selected || hit.hovered ? white : plain ? Theme.secondary : #e4e4e7;
+    in property <color> ink: hit.hovered && danger ? white : selected || hit.hovered || !plain ? Theme.text : Theme.secondary;
     callback clicked <=> hit.clicked;
     out property <bool> hovered: hit.hovered;
     width: 36px; height: 36px;
     border-radius: plain ? 7px : 9px;
-    background: hit.hovered && danger ? #bf3447 : hit.pressed ? #393941 : selected ? #28282e : hit.hovered ? #232328 : plain ? transparent : Theme.panel;
-    border-color: hit.keyboard ? Theme.accent : selected ? #37373e : plain ? transparent : hit.hovered ? #45454f : #313137;
+    background: hit.hovered && danger ? #bf3447 : hit.pressed ? Theme.pressed : selected ? Theme.selected : hit.hovered ? Theme.hover : plain ? transparent : Theme.panel;
+    border-color: hit.keyboard ? Theme.accent : selected ? Theme.selected-line : plain ? transparent : hit.hovered ? Theme.hover-line : Theme.control-line;
     border-width: 1px;
     animate background { duration: 110ms; }
     HorizontalLayout {
@@ -132,7 +165,7 @@ export component Provider inherits Rectangle {
 export component Progress inherits Rectangle {
     in property <float> ratio;
     in property <color> tint;
-    height: 7px; border-radius: 4px; background: #28282e;
+    height: 7px; border-radius: 4px; background: Theme.track;
     Rectangle {
         x: 0; width: parent.width * clamp(root.ratio, 0, 1);
         border-radius: 4px; background: root.tint;
@@ -162,7 +195,7 @@ export component ScrollPane inherits Rectangle {
             width: 6px; border-radius: 3px;
             height: max(36px, parent.height * (parent.height / root.content-height));
             y: -root.offset * ((parent.height - self.height) / (root.content-height - parent.height));
-            background: drag.pressed ? Theme.accent : drag.has-hover ? #636377 : #41414d;
+            background: drag.pressed ? Theme.accent : drag.has-hover ? Theme.thumb-hover : Theme.thumb;
         }
         drag := TouchArea {
             property <length> initial;
@@ -186,7 +219,7 @@ export component ScrollPane inherits Rectangle {
             height: 5px; border-radius: 3px;
             width: parent.width * (parent.width / root.content-width);
             x: -view.content-x * (parent.width / root.content-width);
-            background: hor.pressed ? Theme.accent : hor.has-hover ? #636377 : #41414d;
+            background: hor.pressed ? Theme.accent : hor.has-hover ? Theme.thumb-hover : Theme.thumb;
         }
         hor := TouchArea {
             property <length> start;

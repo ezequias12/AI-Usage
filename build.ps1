@@ -70,10 +70,13 @@ function New-SourceArchive([string]$Release) {
         "src/desktop.rs"
         "src/desktop_tests.rs"
         "src/files.rs"
+        "src/icon.rs"
         "src/instance.rs"
+        "src/lang.rs"
         "src/main.rs"
         "src/model.rs"
         "src/monitor.rs"
+        "src/popup.rs"
         "src/pricing.rs"
         "src/report.rs"
         "src/scanner.rs"
@@ -82,6 +85,7 @@ function New-SourceArchive([string]$Release) {
         "src/startup.rs"
         "src/tests.rs"
         "src/tray.rs"
+        "src/update.rs"
         "src/view.rs"
         "src/worker.rs"
         "start_dashboard.bat"
@@ -121,6 +125,7 @@ function New-SourceArchive([string]$Release) {
         "ui/icons/maximize.svg"
         "ui/icons/minimize.svg"
         "ui/icons/restore.svg"
+        "ui/popup.slint"
         "ui/preferences.slint"
         "ui/snapshot.css"
         "ui/types.slint"
@@ -175,6 +180,12 @@ try {
     }
     if ($Package) {
         New-UserArchive $release
+        # Loose files for the release page. The app updates itself from the executable.
+        Copy-Item -LiteralPath $release -Destination "$PSScriptRoot\dist\ai-usage.exe" -Force
+        $licenses = foreach ($name in "ui\fonts\OFL.txt", "ui\icons\LICENSE.txt") {
+            [IO.File]::ReadAllText("$PSScriptRoot\$name").Trim()
+        }
+        [IO.File]::WriteAllText("$PSScriptRoot\dist\LICENCIAS.txt", ($licenses -join "`n`n") + "`n")
         New-SourceArchive $release
         if ($Test) { & "$PSScriptRoot\tests\portable.test.ps1" -Release $release }
     }

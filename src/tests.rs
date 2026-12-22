@@ -1,10 +1,11 @@
 //! Exercise the same paths and JSON shapes the desktop reads, in a fresh user profile.
 use crate::{
+    lang,
     model::Source,
     monitor,
     report::{self, Range},
     scanner::Index,
-    settings::Settings,
+    settings::{Language, Settings},
     snapshot,
 };
 use chrono::{Days, Local, TimeZone};
@@ -135,8 +136,13 @@ fn reporting_matches_dashboard_contract_and_daily_tray() {
         monitor::poll(&mut index, &settings, &mut monitor::Alerts::default()).unwrap();
     assert_eq!(reading.status, monitor::Status::Over);
     assert_eq!(messages.len(), 2);
-    assert!(reading.tooltip.encode_utf16().count() <= 127);
-    assert!(reading.tooltip.contains("21.50"));
+    assert_eq!(
+        (reading.spent.antigravity, reading.spent.claude),
+        (1.5, 20.)
+    );
+    assert_eq!(reading.used(), Some(2.));
+    assert_eq!(reading.days.len(), 7);
+    assert_eq!(reading.days[6], (day, reading.spent.clone()));
 }
 
 #[test]
@@ -169,7 +175,7 @@ fn offline_export_is_inert_and_omits_private_fields() {
     let mut index = Index::new(tmp.path());
     let events = index.scan(range.scan_start, range.end, None).unwrap();
     let settings = Settings::load(&tmp.path().join("config.json")).unwrap();
-    let html = snapshot(&range.usage(&events, &settings));
+    let html = snapshot(&range.usage(&events, &settings), settings.theme);
     assert!(html.contains("default-src 'none'"));
     assert!(html.contains("&lt;script&gt;bad()&lt;/script&gt;"));
     for secret in [
@@ -212,9 +218,11 @@ fn oversized_settings_are_never_overwritten() {
 #[test]
 fn native_cards_keep_cache_and_output_separate_and_flag_uncapped_totals() {
     use slint::Model;
+    lang::set(Language::En);
     let tmp = tempfile::tempdir().unwrap();
     let mut settings = Settings::load(&tmp.path().join("config.json")).unwrap();
     settings.monthly_budgets.claude = 12.;
+    settings.budgets.claude = 4.5;
     let mut today = row("a", 100_000);
     today["message"]["usage"]["cache_read_input_tokens"] = json!(15_000_000);
     let mut yesterday = row("b", 50_000);
@@ -253,6 +261,7 @@ fn native_cards_keep_cache_and_output_separate_and_flag_uncapped_totals() {
 #[test]
 fn native_monthly_projections_use_current_pace_and_finished_months_have_no_forecast() {
     use slint::Model;
+    lang::set(Language::En);
     let tmp = tempfile::tempdir().unwrap();
     let settings = Settings::load(&tmp.path().join("config.json")).unwrap();
     let now = Local.with_ymd_and_hms(2026, 4, 15, 12, 0, 0).unwrap();
@@ -276,6 +285,7 @@ fn native_monthly_projections_use_current_pace_and_finished_months_have_no_forec
 #[test]
 fn unlimited_daily_budget_never_warns_and_is_labeled() {
     use slint::Model;
+    lang::set(Language::En);
     let tmp = tempfile::tempdir().unwrap();
     let mut index = Index::new(tmp.path());
     let now = Local::now();
@@ -290,8 +300,8 @@ fn unlimited_daily_budget_never_warns_and_is_labeled() {
         monitor::poll(&mut index, &settings, &mut monitor::Alerts::default()).unwrap();
     assert_eq!(reading.status, monitor::Status::Ok);
     assert!(messages.is_empty());
-    assert!(reading.tooltip.contains("Claude") && reading.tooltip.contains("no limit"));
-    assert!(reading.lines.claude.ends_with("· no limit"));
+    assert_eq!(reading.used(), Some(0.));
+    assert!(reading.line(Source::Claude).ends_with("· no limit"));
     let range = Range::new(now, 14, None, None).unwrap();
     let events = index.scan(range.scan_start, day, None).unwrap();
     let report = crate::view::report(&range.usage(&events, &settings));
@@ -322,4 +332,55 @@ fn antigravity_scans_app_cli_and_orca_sessions() {
     assert!(sessions.contains(&"app-sess"));
     assert!(sessions.contains(&"cli-sess"));
     assert!(sessions.contains(&"orca-sess"));
+}
+
+#[test]
+fn a_provider_that_is_off_disappears_from_totals_tray_and_export() {
+    use slint::Model;
+    let tmp = tempfile::tempdir().unwrap();
+    let now = Local::now();
+    let agy = json!({"type":"PLANNER_RESPONSE","created_at":now.to_rfc3339(),"input_tokens":1_000_000,
+        "model":"gemini-hydrogen"});
+    write(
+        &tmp.path()
+            .join(".gemini/antigravity/brain/s/.system_generated/logs/transcript.jsonl"),
+        &agy.to_string(),
+    );
+    write(
+        &tmp.path().join(".claude/projects/P/session.jsonl"),
+        &row("a", 1_000_000).to_string(),
+    );
+    let mut index = Index::new(tmp.path());
+    let mut settings = Settings::load(&tmp.path().join("config.json")).unwrap();
+    let mut read = |settings: &Settings| {
+        let (reading, messages) =
+            monitor::poll(&mut index, settings, &mut monitor::Alerts::default()).unwrap();
+        // The filter still names the provider that was just turned off.
+        let query = crate::worker::Query {
+            source: Some(Source::Antigravity),
+            ..Default::default()
+        };
+        (
+            reading,
+            messages,
+            query.load(&mut index, settings).unwrap().report,
+        )
+    };
+    let (both, _, _) = read(&settings);
+    assert!(both.spent.antigravity > 0. && both.spent.claude > 0.);
+    settings.providers.antigravity = false;
+    let (reading, messages, data) = read(&settings);
+    assert_eq!(reading.spent.antigravity, 0.);
+    assert_eq!(reading.spent.claude, both.spent.claude);
+    assert_eq!(messages.len(), 2);
+    assert!(messages[1].contains("Claude superó su límite diario"));
+    assert_eq!(data["source_filter"], "claude");
+    assert_eq!(data["daily_budget_usd"], 10.);
+    let report = crate::view::report(&data);
+    assert_eq!(report.budgets.row_count(), 1);
+    assert_eq!(report.budgets.row_data(0).unwrap().source, "Claude");
+    let html = snapshot(&data, settings.theme);
+    assert!(html.contains("Costo estimado") && !html.contains("● Antigravity"));
+    settings.providers.antigravity = true;
+    assert_eq!(read(&settings).0.spent, both.spent);
 }

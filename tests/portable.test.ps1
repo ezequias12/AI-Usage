@@ -64,6 +64,9 @@ try {
     if (((Get-Content -LiteralPath "$light.sha256") -split ' ')[0] -ne (Get-FileHash -LiteralPath $light).Hash) {
         throw "Portable archive hash mismatch."
     }
+    if ((Get-FileHash -LiteralPath "$root\dist\ai-usage.exe").Hash -ne (Get-FileHash -LiteralPath $Release).Hash) {
+        throw "The loose executable is not this release."
+    }
     $user = Join-Path $temp "Portable"
     [IO.Compression.ZipFile]::ExtractToDirectory($light, $user)
     $expected = @{
@@ -115,7 +118,7 @@ try {
             $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
             $report = Invoke-Report "--once" $user | ConvertFrom-Json
         } finally { $env:PATH = $previousPath }
-        if ($report.target_day.est_usd -ne 0.4 -or $report.budgets.claude -ne 4.5) { throw "Portable executable failed." }
+        if ($report.target_day.est_usd -ne 0.4 -or $report.budgets.claude -ne 10) { throw "Portable executable failed." }
         Invoke-Report "--build-html" | Out-Null
     } finally {
         foreach ($link in $links) {

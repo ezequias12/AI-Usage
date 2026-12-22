@@ -1,4 +1,4 @@
-import { Theme, Label, Note, Glyph, Card, Group, Action, Hit, Provider, Heading, Progress } from "common.slint";
+import { Theme, Lang, Label, Note, Glyph, Card, Group, Action, Hit, Provider, Heading, Progress } from "common.slint";
 import { Metric, Budget, Report, Plots } from "types.slint";
 
 component Curve inherits Rectangle {
@@ -16,18 +16,20 @@ export component Metrics inherits Rectangle {
     in property <bool> compact;
     in property <length> gap: 16px;
     private property <int> columns: compact || self.width < 510px ? 1 : self.width < 760px ? 2 : 4;
-    private property <length> size: (self.width - (columns - 1) * gap) / columns;
-    private property <length> row-height: compact ? 108px : self.width < 850px ? 115px : 132px;
+    // Today's cost leads: in a single row its card takes 1.2 shares.
+    private property <float> lead: columns == 4 ? 1.2 : 1;
+    private property <length> size: (self.width - (columns - 1) * gap) / (columns - 1 + lead);
+    private property <length> row-height: compact ? 108px : self.width < 850px ? 115px : 140px;
     height: compact ? row-height : (row-height + gap) * (4 / columns) - gap;
     for metric[i] in items: Card {
         visible: !root.compact || i == 0;
-        x: mod(i, root.columns) * (root.size + root.gap);
+        x: mod(i, root.columns) * (root.size + root.gap) + (mod(i, root.columns) > 0 ? (root.lead - 1) * root.size : 0px);
         y: floor(i / root.columns) * (root.row-height + root.gap);
-        width: root.size; height: root.row-height;
-        background: i == 0 ? @linear-gradient(115deg, #1e1e35, #14141d 78%) : Theme.panel;
-        border-color: i == 0 ? #37374f : Theme.line;
-        property <color> tone: i == 0 ? Theme.accent : i == 1 ? #61b4ff : i == 2 ? Theme.agy : #c084fc;
-        property <length> pad: self.width < 260px || root.compact ? 13px : 20px;
+        width: i == 0 ? root.size * root.lead : root.size; height: root.row-height;
+        background: i == 0 ? @linear-gradient(115deg, Theme.hero-start, Theme.hero-end 78%) : Theme.panel;
+        border-color: i == 0 ? Theme.hero-line : Theme.line;
+        property <color> tone: i == 0 ? Theme.accent : i == 1 ? Theme.secondary : i == 2 ? Theme.agy : Theme.violet;
+        property <length> pad: self.width < 260px || root.compact ? 13px : i == 0 ? 20px : 14px;
         Glyph {
             x: parent.pad; y: root.row-height > 120px ? 17px : 12px;
             source: i == 0 ? @image-url("icons/Wallet.svg") : i == 1 ? @image-url("icons/Activity.svg") : i == 2 ? @image-url("icons/ArrowDownLeft.svg") : @image-url("icons/ArrowUpRight.svg");
@@ -40,7 +42,7 @@ export component Metrics inherits Rectangle {
         number := Label {
             x: parent.pad; width: min(self.preferred-width + 2px, parent.width - parent.pad * 2);
             text: metric.value; font-weight: 600;
-            font-size: root.compact ? 30px : clamp(22px, min(parent.width * 0.118, parent.width * 1.42 / max(1, metric.value.character-count)), root.row-height < 120px ? 30px : 38px);
+            font-size: root.compact ? 30px : clamp(22px, min(parent.width * 0.118, parent.width * 1.42 / max(1, metric.value.character-count)), root.row-height < 120px ? 30px : i == 0 ? 46px : 36px);
             letter-spacing: -0.04 * self.font-size;
         }
         Curve {
@@ -71,26 +73,52 @@ export component Metrics inherits Rectangle {
     }
 }
 
+// One provider against its daily budget. Shared by the dashboard and the tray popup.
+export component BudgetRow inherits Rectangle {
+    in property <Budget> item;
+    in property <bool> tight;
+    private property <color> tint: item.used >= 1 ? Theme.danger : item.warning ? Theme.warn : item.source == "Claude" ? Theme.claude : Theme.agy;
+    height: tight ? 54px : 61px;
+    Provider { x: 0; y: 0; width: 120px; name: root.item.source; }
+    Label { width: parent.width; y: 0; height: 20px; text: root.item.percent; horizontal-alignment: right; color: root.tint; font-size: 14px; font-weight: 600; }
+    Progress { y: root.tight ? 24px : 28px; ratio: root.item.used; tint: root.tint; }
+    Note { width: parent.width; y: parent.height - 17px; height: 17px; text: root.item.amount; color: Theme.secondary; }
+    Note { width: parent.width; y: parent.height - 17px; height: 17px; text: root.item.balance; horizontal-alignment: right; }
+}
+
+// A day's spend, one color per provider, growing from the bottom.
+export component DayBar inherits Rectangle {
+    in property <float> agy;
+    in property <float> claude;
+    in property <length> full;
+    height: (agy + claude) * full;
+    clip: true;
+    border-top-left-radius: 5px; border-top-right-radius: 5px;
+    animate height { duration: 160ms; easing: ease-out; }
+    Rectangle {
+        y: 0; height: root.claude * root.full;
+        background: @linear-gradient(180deg, Theme.claude-top, Theme.claude-bottom);
+    }
+    Rectangle {
+        y: parent.height - self.height; height: root.agy * root.full;
+        background: @linear-gradient(180deg, Theme.agy-top, Theme.agy-bottom);
+    }
+}
+
 export component Budgets inherits Card {
     in property <[Budget]> items;
     in property <string> date;
     in property <bool> compact;
     private property <length> pad: self.width < 300px || compact ? 15px : 20px;
-    Heading { x: root.pad; y: root.pad; title: "Daily budgets"; icon: @image-url("icons/Gauge.svg"); }
+    Heading { x: root.pad; y: root.pad; title: Lang.t("Límites diarios", "Daily budgets"); icon: @image-url("icons/Gauge.svg"); }
     Note {
         x: root.width - self.width - root.pad; y: root.pad; height: 24px;
         width: min(root.width - 144px, self.preferred-width + 1px); text: root.date;
     }
-    for item[i] in items: Rectangle {
+    for item[i] in items: BudgetRow {
         x: root.pad; width: root.width - 2 * root.pad;
-        height: root.compact ? 54px : 61px;
-        y: root.height - root.pad - self.height - (root.items.length - i - 1) * ((root.height - root.pad * 2 - 32px) / root.items.length);
-        property <color> tint: item.used >= 1 ? Theme.danger : item.warning ? Theme.warn : item.source == "Claude" ? Theme.claude : Theme.agy;
-        Provider { x: 0; y: 0; width: 120px; name: item.source; }
-        Label { width: parent.width; y: 0; height: 20px; text: item.percent; horizontal-alignment: right; color: parent.tint; font-size: 14px; font-weight: 600; }
-        Progress { y: root.compact ? 24px : 28px; ratio: item.used; tint: parent.tint; }
-        Note { width: parent.width; y: parent.height - 17px; height: 17px; text: item.amount; color: Theme.secondary; }
-        Note { width: parent.width; y: parent.height - 17px; height: 17px; text: item.balance; horizontal-alignment: right; }
+        item: item; tight: root.compact;
+        y: root.items.length == 1 ? (root.height + root.pad + 24px - self.height) / 2 : root.height - root.pad - self.height - (root.items.length - i - 1) * ((root.height - root.pad * 2 - 32px) / root.items.length);
     }
 }
 
@@ -109,11 +137,11 @@ export component Chart inherits Card {
     changed report => { root.hover = -1; }
     private property <int> cursor: -1;
     private property <int> active: hover >= 0 ? hover : focus-area.has-focus ? cursor : -1;
-    Heading { x: root.pad; y: root.pad + 5px; icon: @image-url("icons/ChartColumn.svg"); title: "Daily spend"; }
+    Heading { x: root.pad; y: root.pad + 5px; icon: @image-url("icons/ChartColumn.svg"); title: Lang.t("Gasto diario", "Daily spend"); }
     Group {
         x: ranges.x - self.width - 8px; y: ranges.y; width: 80px;
-        Action { x: 4px; width: 35px; height: 29px; plain: true; icon: @image-url("icons/ChartColumn.svg"); hint: "Stacked bars"; selected: !root.area; clicked => { root.area = false; } }
-        Action { x: 41px; width: 35px; height: 29px; plain: true; icon: @image-url("icons/ChartArea.svg"); hint: "Area chart"; selected: root.area; clicked => { root.area = true; } }
+        Action { x: 4px; width: 35px; height: 29px; plain: true; icon: @image-url("icons/ChartColumn.svg"); hint: Lang.t("Barras apiladas", "Stacked bars"); selected: !root.area; clicked => { root.area = false; } }
+        Action { x: 41px; width: 35px; height: 29px; plain: true; icon: @image-url("icons/ChartArea.svg"); hint: Lang.t("Gráfico de área", "Area chart"); selected: root.area; clicked => { root.area = true; } }
     }
     ranges := Group {
         x: root.width - self.width - root.pad; y: root.narrow ? root.pad + 34px : root.pad;
@@ -126,7 +154,7 @@ export component Chart inherits Card {
     }
     Label {
         x: root.pad; y: ranges.y + 42px; height: 22px; font-size: 12px;
-        text: root.report.period + (root.width > 520px ? "  ·  Select a day to inspect" : "");
+        text: root.report.period + (root.width > 520px ? Lang.t("  ·  Elegí un día para ver el detalle", "  ·  Select a day to inspect") : "");
         color: Theme.secondary;
     }
     if root.width > 355px: HorizontalLayout {
@@ -150,27 +178,17 @@ export component Chart inherits Card {
         if root.area && root.source != "antigravity": Curve { values: root.claude-series; tint: Theme.claude; inset: plot.step / 2; }
         for day[i] in root.report.days: Rectangle {
             x: i * plot.step; width: plot.step; border-radius: 5px;
-            background: root.active == i ? #ffffff10 : day.selected ? #8b8cf814 : transparent;
+            background: root.active == i ? Theme.glow : day.selected ? Theme.accent.with-alpha(0.08) : transparent;
             if day.selected: Rectangle { y: parent.height - 2px; height: 2px; background: Theme.accent; }
-            if !root.area: Rectangle {
+            if !root.area: DayBar {
                 width: min(36px, plot.step * 0.64);
-                height: (day.agy + day.claude) * plot.height;
-                y: plot.height - self.height; clip: true;
-                border-top-left-radius: 5px; border-top-right-radius: 5px;
-                animate height { duration: 160ms; easing: ease-out; }
-                Rectangle {
-                    y: 0; height: day.claude * plot.height;
-                    background: @linear-gradient(180deg, #ffa456, #e9832e);
-                }
-                Rectangle {
-                    y: parent.height - self.height; height: day.agy * plot.height;
-                    background: @linear-gradient(180deg, #45deca, #1bb6a4);
-                }
+                full: plot.height; agy: day.agy; claude: day.claude;
+                y: plot.height - self.height;
             }
             if mod(root.report.days.length - 1 - i, max(1, ceil(42px / plot.step))) == 0: Note {
                 width: 48px; height: 17px; y: plot.height + 7px;
                 text: day.label; font-size: 11px; horizontal-alignment: center;
-                color: day.selected ? #c4c4ff : Theme.muted;
+                color: day.selected ? Theme.accent : Theme.muted;
                 font-weight: day.selected ? 650 : 400;
             }
             mouse := TouchArea {
@@ -186,7 +204,7 @@ export component Chart inherits Card {
                 clicked => { root.cursor = i; root.choose-date(day.date); }
             }
         }
-        if root.report.empty-chart: Note { width: parent.width; text: "No usage in this period"; horizontal-alignment: center; }
+        if root.report.empty-chart: Note { width: parent.width; text: Lang.t("Sin uso en este período", "No usage in this period"); horizontal-alignment: center; }
         focus-area := FocusScope {
             focus-gained => { root.cursor = max(0, root.report.days.length - 1); }
             key-pressed(e) => {
@@ -200,7 +218,7 @@ export component Chart inherits Card {
         if root.active >= 0 && root.active < root.report.days.length: Rectangle {
             x: clamp((root.active + 0.5) * plot.step - self.width / 2, -46px, plot.width - self.width);
             y: -60px; width: min(plot.width + 46px, 280px); height: 56px;
-            border-radius: 9px; background: #202026; border-color: #42424b; border-width: 1px;
+            border-radius: 9px; background: Theme.raised; border-color: Theme.raised-line; border-width: 1px;
             Note {
                 width: parent.width; text: root.report.days[root.active].tip; color: Theme.text;
                 horizontal-alignment: center; wrap: word-wrap;

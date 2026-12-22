@@ -1,8 +1,10 @@
 //! Convert the same report used by --once and the snapshot into Slint models.
 //! Models stay on the event loop. No UI handles are sent to the scanner.
 use crate::{
-    Budget, Dashboard, Day, Metric, MonthRow, Preferences, Report, Summary, UsageRow,
-    model::{Providers, SOURCES, Source},
+    Budget, Dashboard, Day, Metric, MonthRow, Popup, Preferences, Report, Summary, UsageRow,
+    lang::{self, t},
+    model::{Providers, SOURCES, Source, shown},
+    monitor::{Reading, Status},
     settings::{Changes, Settings},
 };
 use chrono::NaiveDate;
@@ -45,8 +47,11 @@ fn count(v: &Value) -> String {
     }
     out
 }
-fn quantity(v: &Value, unit: &str) -> String {
-    format!("{} {unit}{}", count(v), if v == 1 { "" } else { "s" })
+fn quantity(v: &Value, one: &str, many: &str) -> String {
+    format!("{} {}", count(v), if v == 1 { one } else { many })
+}
+fn calls(v: &Value) -> String {
+    quantity(v, t("llamada", "call"), t("llamadas", "calls"))
 }
 
 fn metrics(data: &Value) -> ModelRc<Metric> {
@@ -59,8 +64,8 @@ fn metrics(data: &Value) -> ModelRc<Metric> {
     let hit = (cache * 100. / (cache + num(&day["input_tokens"])).max(1.)).round();
     let mut output = vec![];
     for (key, unit) in [
-        ("thinking_tokens", "thinking"),
-        ("cache_write_tokens", "cache writes"),
+        ("thinking_tokens", t("razon.", "thinking")),
+        ("cache_write_tokens", t("a caché", "cache write")),
     ] {
         if num(&day[key]) > 0. {
             output.push(format!("{} {unit}", tokens(&day[key])));
@@ -68,30 +73,45 @@ fn metrics(data: &Value) -> ModelRc<Metric> {
     }
     let date = label_date(string(&day["date"]));
     let date = if is_today(data) {
-        format!("Today · {date}")
+        format!("{} · {date}", t("Hoy", "Today"))
     } else {
         date
     };
     let fields = [
-        ("Estimated cost", "est_usd", usd(num(&day["est_usd"])), date),
         (
-            "API calls",
+            t("Costo estimado", "Estimated cost"),
+            "est_usd",
+            usd(num(&day["est_usd"])),
+            date,
+        ),
+        (
+            t("Llamadas a la API", "API calls"),
             "calls",
             count(&day["calls"]),
-            quantity(&day["conversations"], "session"),
+            quantity(
+                &day["conversations"],
+                t("sesión", "session"),
+                t("sesiones", "sessions"),
+            ),
         ),
         (
-            "Input tokens",
+            t("Tokens de entrada", "Input tokens"),
             "input_tokens",
             tokens(&day["input_tokens"]),
-            format!("{} cached · {hit}% hit", tokens(&day["cache_read_tokens"])),
+            {
+                let cached = tokens(&day["cache_read_tokens"]);
+                t(
+                    format!("{cached} en caché ({hit}%)"),
+                    format!("{cached} cached · {hit}% hit"),
+                )
+            },
         ),
         (
-            "Output tokens",
+            t("Tokens de salida", "Output tokens"),
             "output_tokens",
             tokens(&day["output_tokens"]),
             if output.is_empty() {
-                "Generated tokens".into()
+                t("Tokens generados", "Generated tokens").into()
             } else {
                 output.join(" · ")
             },
@@ -125,13 +145,78 @@ fn metrics(data: &Value) -> ModelRc<Metric> {
             metric.delta = if old > 0. {
                 format!("{}%", (100. * diff.abs() / old).round()).into()
             } else if diff > 0. {
-                "New".into()
+                t("Nuevo", "New").into()
             } else {
                 "0%".into()
             };
         }
         metric
     }))
+}
+
+fn budget(p: Source, spent: f64, cap: f64, warn: f64) -> Budget {
+    if cap <= 0. {
+        return Budget {
+            source: p.label().into(),
+            amount: format!("{} {}", usd(spent), t("gastados", "spent")).into(),
+            balance: t("Sin límite", "Unlimited").into(),
+            ..Default::default()
+        };
+    }
+    let ratio = spent / cap;
+    Budget {
+        source: p.label().into(),
+        amount: format!("{} {} {}", usd(spent), t("de", "of"), usd(cap)).into(),
+        balance: {
+            let rest = usd((cap - spent).abs());
+            if spent > cap {
+                t(format!("Excedido en {rest}"), format!("{rest} over"))
+            } else {
+                t(format!("Quedan {rest}"), format!("{rest} left"))
+            }
+        }
+        .into(),
+        percent: format!("{}%", (100. * ratio + 1e-9).floor()).into(),
+        used: ratio as f32,
+        warning: warn > 0. && ratio >= warn,
+    }
+}
+
+/// Fill the tray popup.
+pub fn popup(ui: &Popup, reading: &Reading) {
+    let total = |day: &Providers<f64>| SOURCES.into_iter().map(|p| day[p]).sum::<f64>();
+    let peak = reading.days.iter().map(|d| total(&d.1)).fold(0., f64::max);
+    let share = |n: f64| if peak > 0. { (n / peak) as f32 } else { 0. };
+    let last = reading.days.len().saturating_sub(1);
+    let message = if reading.status == Status::Stale && reading.message.is_empty() {
+        t("Leyendo el uso local…", "Reading local usage…")
+    } else {
+        &reading.message
+    };
+    let (state, level) = match reading.status {
+        _ if reading.used().is_none() => ("", 0),
+        Status::Over => (t("Límite superado", "Over budget"), 2),
+        Status::Warn => (t("Cerca del límite", "Near the limit"), 1),
+        _ => (t("Dentro del límite", "Within budget"), 0),
+    };
+    ui.set_message(message.into());
+    ui.set_updated(reading.updated.as_str().into());
+    ui.set_total(usd(total(&reading.spent)).into());
+    ui.set_state(state.into());
+    ui.set_level(level);
+    ui.set_budgets(list(
+        shown(reading.only).map(|p| budget(p, reading.spent[p], reading.caps[p], reading.warn)),
+    ));
+    ui.set_week(usd(reading.days.iter().map(|d| total(&d.1)).sum()).into());
+    ui.set_days(list(reading.days.iter().enumerate().map(
+        |(i, (date, spent))| Day {
+            label: lang::weekday(*date).into(),
+            agy: share(spent.antigravity),
+            claude: share(spent.claude),
+            selected: i == last,
+            ..Default::default()
+        },
+    )));
 }
 
 fn budgets(data: &Value, sources: &[Source]) -> ModelRc<Budget> {
@@ -143,36 +228,13 @@ fn budgets(data: &Value, sources: &[Source]) -> ModelRc<Budget> {
     list(sources.iter().map(|p| {
         let cap = num(&data["budgets"][p.key()]);
         let spent = num(&data["target_sources"][p.key()]["est_usd"]);
-        if cap <= 0. {
-            return Budget {
-                source: p.label().into(),
-                amount: format!("{} spent", usd(spent)).into(),
-                balance: "Unlimited".into(),
-                percent: "".into(),
-                used: 0.,
-                warning: false,
-            };
-        }
-        let ratio = spent / cap;
-        Budget {
-            source: p.label().into(),
-            amount: format!("{} of {}", usd(spent), usd(cap)).into(),
-            balance: format!(
-                "{} {}",
-                usd((cap - spent).abs()),
-                if spent > cap { "over" } else { "left" }
-            )
-            .into(),
-            percent: format!("{}%", (100. * ratio + 1e-9).floor()).into(),
-            used: ratio as f32,
-            warning: warn > 0. && ratio >= warn,
-        }
+        budget(*p, spent, cap, warn)
     }))
 }
 
-fn month_name(month: &Value, fmt: &str) -> Text {
+fn month_name(month: &Value, name: fn(NaiveDate) -> String) -> Text {
     NaiveDate::parse_from_str(&format!("{}-01", string(&month["month"])), "%Y-%m-%d")
-        .map(|d| d.format(fmt).to_string().into())
+        .map(|d| name(d).into())
         .unwrap_or_default()
 }
 
@@ -182,7 +244,7 @@ fn months(report: &mut Report, months: &[Value], sources: &[Source]) {
     if sources.len() > 1 {
         keys.push(("total", "Total"));
     }
-    report.month = month_name(month, "%B %Y");
+    report.month = month_name(month, lang::month);
     report.month_headings = list(keys.iter().map(|(_, label)| Text::from(*label)));
     let caps = sources
         .iter()
@@ -205,21 +267,26 @@ fn months(report: &mut Report, months: &[Value], sources: &[Source]) {
     let exceeded = limit > 0. && spent > limit;
     report.summary = list([
         Summary {
-            title: if live { "Current spend" } else { "Month total" }.into(),
+            title: if live {
+                t("Gasto actual", "Current spend")
+            } else {
+                t("Total del mes", "Month total")
+            }
+            .into(),
             value: usd(spent).into(),
             danger: false,
             note: if !live {
-                "Final spend".into()
+                t("Gasto final", "Final spend").into()
             } else {
                 match left {
-                    0 => "Last day".into(),
-                    1 => "1 day left".into(),
-                    n => format!("{n} days left").into(),
+                    0 => t("Último día", "Last day").into(),
+                    1 => t("Queda 1 día", "1 day left").into(),
+                    n => t(format!("Quedan {n} días"), format!("{n} days left")).into(),
                 }
             },
         },
         Summary {
-            title: "Projected spend".into(),
+            title: t("Gasto proyectado", "Projected spend").into(),
             danger: over,
             value: if live {
                 usd(forecast).into()
@@ -227,40 +294,45 @@ fn months(report: &mut Report, months: &[Value], sources: &[Source]) {
                 "—".into()
             },
             note: if over {
-                format!("{} over budget", usd(forecast - limit)).into()
+                format!(
+                    "{} {}",
+                    usd(forecast - limit),
+                    t("sobre el límite", "over budget")
+                )
+                .into()
             } else if live {
-                "At current pace".into()
+                t("Al ritmo actual", "At current pace").into()
             } else {
-                "No forecast".into()
+                t("Sin proyección", "No forecast").into()
             },
         },
         Summary {
             title: if exceeded {
-                "Over budget"
+                t("Límite superado", "Over budget")
             } else {
-                "Remaining budget"
+                t("Disponible", "Remaining budget")
             }
             .into(),
             danger: exceeded,
             value: if limit > 0. {
                 usd((limit - spent).abs()).into()
             } else if partial {
-                "No total limit".into()
+                t("Sin límite total", "No total limit").into()
             } else {
-                "No limit".into()
+                t("Sin límite", "No limit").into()
             },
             note: if limit > 0. {
-                format!("of {}", usd(limit)).into()
+                format!("{} {}", t("de", "of"), usd(limit)).into()
             } else if partial {
-                "Some providers uncapped".into()
+                t("Un proveedor no tiene límite", "Some providers uncapped").into()
             } else {
-                "No monthly cap set".into()
+                t("Sin límite mensual", "No monthly cap set").into()
             },
         },
     ]);
     if limit > 0. {
         report.used = (spent / limit) as f32;
-        report.pace = format!("{}% used", (100. * spent / limit).floor()).into();
+        report.pace = format!("{}% {}", (100. * spent / limit).floor(), t("usado", "used")).into();
         report.elapsed = if live { (elapsed / days) as f32 } else { -1. };
     }
     report.history = list(
@@ -284,13 +356,17 @@ fn months(report: &mut Report, months: &[Value], sources: &[Source]) {
                         String::new()
                     };
                     notes.push(if m["in_progress"] == true {
-                        Text::from(format!("Projected {}{suffix}", usd(projected)))
+                        Text::from(format!(
+                            "{} {}{suffix}",
+                            t("Proyectado", "Projected"),
+                            usd(projected)
+                        ))
                     } else {
                         Text::default()
                     });
                 }
                 MonthRow {
-                    title: month_name(m, "%b %Y"),
+                    title: month_name(m, lang::short_month),
                     notes: list(notes),
                     warnings: list(warnings),
                     amounts: list(
@@ -303,9 +379,7 @@ fn months(report: &mut Report, months: &[Value], sources: &[Source]) {
 }
 
 fn label_date(date: &str) -> String {
-    date.parse::<NaiveDate>()
-        .map(|d| d.format("%b %-d, %Y").to_string())
-        .unwrap_or_default()
+    date.parse().map(lang::date).unwrap_or_default()
 }
 fn is_today(data: &Value) -> bool {
     string(&data["generated_at"]).starts_with(string(&data["target_date"]))
@@ -325,7 +399,11 @@ fn table(records: &[Value], sessions: bool) -> ModelRc<UsageRow> {
             format!(
                 "{}{}",
                 string(&r["model"]),
-                if unknown { " · no rate" } else { "" }
+                if unknown {
+                    t(" · sin tarifa", " · no rate")
+                } else {
+                    ""
+                }
             )
         };
         UsageRow {
@@ -368,17 +446,20 @@ pub fn report(data: &Value) -> Report {
         metrics: metrics(data),
         budgets: budgets(data, &sources),
         compact_counts: format!(
-            "{} · {} output tokens",
-            quantity(&day["calls"], "call"),
-            tokens(&day["output_tokens"])
+            "{} · {} {}",
+            calls(&day["calls"]),
+            tokens(&day["output_tokens"]),
+            t("tokens de salida", "output tokens")
         )
         .into(),
         models: table(rows(&data["by_model"]), false),
         sessions: table(rows(&data["top_conversations"]), true),
         period: format!(
-            "{} over {} days",
+            "{} {} {} {}",
             usd(num(&data["period_totals"]["est_usd"])),
-            trend.len()
+            t("en", "over"),
+            trend.len(),
+            t("días", "days")
         )
         .into(),
         empty_chart: !trend.iter().any(|r| num(&r["calls"]) > 0.),
@@ -402,12 +483,12 @@ pub fn report(data: &Value) -> Report {
             let agy = num(&r["antigravity_usd"]).min(total);
             Day {
                 date: date.into(),
-                label: date.get(5..).unwrap_or_default().into(),
+                label: date.parse().map(lang::day_month).unwrap_or_default().into(),
                 tip: format!(
                     "{} · {} · {}\n{}",
                     label_date(date),
                     usd(total),
-                    quantity(&r["calls"], "call"),
+                    calls(&r["calls"]),
                     parts.join(" · ")
                 )
                 .into(),
@@ -419,17 +500,26 @@ pub fn report(data: &Value) -> Report {
         ..Default::default()
     };
     if day["calls"] == 0 {
-        let name = if sources.len() == 1 {
-            format!("{} ", sources[0].label())
+        let date = &result.date;
+        result.empty = if let [p] = sources[..] {
+            let name = p.label();
+            t(
+                format!("Sin llamadas de {name} el {date}."),
+                format!("No {name} calls recorded for {date}."),
+            )
         } else {
-            String::new()
-        };
-        result.empty = format!("No {name}calls recorded for {}.", result.date).into();
+            t(
+                format!("Sin llamadas el {date}."),
+                format!("No calls recorded for {date}."),
+            )
+        }
+        .into();
     }
     let unknown = rows(&data["unknown_rate_models"]);
     if !unknown.is_empty() {
         result.unknown = format!(
-            "Using default rates for {}",
+            "{} {}",
+            t("Tarifa por defecto para", "Using default rates for"),
             unknown.iter().map(string).collect::<Vec<_>>().join(", ")
         )
         .into();
@@ -448,7 +538,7 @@ pub fn render(ui: &Dashboard, data: &Value, detail: Option<(&str, &Value)>) {
         ui.set_detail_title(
             format!(
                 "{name} · {} · {}",
-                quantity(&info["calls"], "call"),
+                calls(&info["calls"]),
                 usd(num(&info["total_usd"]))
             )
             .into(),
@@ -490,7 +580,10 @@ pub fn preferences(settings: &Settings, startup: bool) -> Preferences {
             .join(", ")
             .into(),
         notify: settings.daily_notifications,
+        updates: settings.check_updates,
         startup,
+        agy_on: settings.providers.antigravity,
+        claude_on: settings.providers.claude,
     }
 }
 
@@ -499,7 +592,7 @@ pub fn changes(p: Preferences, was_enabled: bool) -> Result<Changes, String> {
         s.trim()
             .replace(',', ".")
             .parse::<f64>()
-            .map_err(|_| "Enter a valid budget.".to_string())
+            .map_err(|_| t("Ingresá un límite válido.", "Enter a valid budget.").to_string())
     };
     // Blank means no limit for both daily and monthly budgets.
     let limit = |s: &str| {
@@ -519,11 +612,19 @@ pub fn changes(p: Preferences, was_enabled: bool) -> Result<Changes, String> {
             .map(|s| s.parse::<f64>().unwrap_or(f64::NAN) / 100.)
             .collect();
         if values.is_empty() || values.len() > 10 || values.iter().any(|&v| !(v > 0. && v <= 10.)) {
-            return Err("Use percentages between 0 and 1000, e.g. 80, 100.".into());
+            return Err(t(
+                "Usá porcentajes entre 0 y 1000, por ejemplo 80, 100.",
+                "Use percentages between 0 and 1000, e.g. 80, 100.",
+            )
+            .into());
         }
         Some(values)
     };
     Ok(Changes {
+        providers: Providers {
+            antigravity: p.agy_on,
+            claude: p.claude_on,
+        },
         budgets: Providers {
             antigravity: limit(&p.agy)?,
             claude: limit(&p.claude)?,
@@ -533,6 +634,7 @@ pub fn changes(p: Preferences, was_enabled: bool) -> Result<Changes, String> {
             claude: limit(&p.monthly_claude)?,
         },
         daily_notifications: p.notify,
+        check_updates: p.updates,
         alert_thresholds: thresholds,
         autostart: (p.startup != was_enabled).then_some(p.startup),
     })

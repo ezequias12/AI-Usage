@@ -1,24 +1,62 @@
 use crate::{
-    model::{Providers, SOURCES, Source, cents},
+    lang::t,
+    model::{Providers, SOURCES, Source, cents, shown},
     scanner::Index,
     settings::Settings,
 };
-use chrono::{Local, NaiveDate};
+use chrono::{Days, Local, NaiveDate};
 use std::collections::HashSet;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Status {
     Ok,
     Warn,
     Over,
+    #[default]
     Stale,
 }
 
-#[derive(Debug, PartialEq)]
+/// Days shown in the tray popup, including today.
+const WEEK: u64 = 7;
+
+/// What the tray knows. The default is a tray that has nothing to show.
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Reading {
     pub status: Status,
-    pub tooltip: String,
-    pub lines: Providers<String>,
+    /// Why there is no data, if that is the case.
+    pub message: String,
+    pub updated: String,
+    /// The provider in use when the other one is turned off.
+    pub only: Option<Source>,
+    pub spent: Providers<f64>,
+    /// Daily limits. Zero means unlimited.
+    pub caps: Providers<f64>,
+    /// Highest alert threshold below the limit itself, or zero.
+    pub warn: f64,
+    /// Oldest first. The last one is today.
+    pub days: Vec<(NaiveDate, Providers<f64>)>,
+}
+
+impl Reading {
+    /// Fraction of the budget used by the provider closest to its limit.
+    pub fn used(&self) -> Option<f64> {
+        shown(self.only)
+            .filter(|&p| self.caps[p] > 0.)
+            .map(|p| self.spent[p] / self.caps[p])
+            .reduce(f64::max)
+    }
+
+    /// Text of the provider in the tray menu.
+    pub fn line(&self, p: Source) -> String {
+        let (name, spent, cap) = (p.short(), self.spent[p], self.caps[p]);
+        let today = t("hoy", "today");
+        if cap > 0. {
+            format!("{name} {today}: ${spent:.2} / ${cap:.2}")
+        } else {
+            let unlimited = t("sin límite", "no limit");
+            format!("{name} {today}: ${spent:.2} · {unlimited}")
+        }
+    }
 }
 
 #[derive(Default)]
@@ -53,26 +91,30 @@ pub fn poll(
 ) -> Result<(Reading, Vec<String>), String> {
     let now = Local::now();
     let day = now.date_naive();
-    let events = index.scan(day, day, None).map_err(|e| e.to_string())?;
-    let mut spent = Providers::<f64>::default();
+    let start = day - Days::new(WEEK - 1);
+    let events = index
+        .scan(start, day, settings.only())
+        .map_err(|e| e.to_string())?;
+    let mut days: Vec<_> = start
+        .iter_days()
+        .take(WEEK as usize)
+        .map(|d| (d, Providers::<f64>::default()))
+        .collect();
     for e in events {
-        spent[e.source] += e.usd;
+        let i = (e.local.date_naive() - start).num_days() as usize;
+        days[i].1[e.source] += e.usd;
     }
+    for (_, spent) in &mut days {
+        for p in SOURCES {
+            spent[p] = cents(spent[p]);
+        }
+    }
+    let spent = days[WEEK as usize - 1].1.clone();
     let mut status = Status::Ok;
-    let mut tooltip = format!(
-        "Today ~ ${:.2} · {}",
-        cents(spent.antigravity) + cents(spent.claude),
-        now.format("%H:%M")
-    );
-    let mut lines = Providers::default();
     let mut messages = Vec::new();
-    for p in SOURCES {
-        let name = p.short();
-        let total = cents(spent[p]);
-        let cap = settings.budgets[p];
+    for p in shown(settings.only()) {
+        let (name, total, cap) = (p.short(), spent[p], settings.budgets[p]);
         if cap <= 0. {
-            tooltip.push_str(&format!("\n{name} ${total:.2} · no limit"));
-            lines[p] = format!("{name} today: ${total:.2} · no limit");
             continue;
         }
         let ratio = total / cap;
@@ -81,26 +123,31 @@ pub fn poll(
         } else if settings.alert_thresholds.iter().any(|&t| ratio >= t) {
             status = status.max(Status::Warn);
         }
-        for t in alerts.crossed(day, p, ratio, settings) {
-            let reason = if t >= 1. {
-                "is over its daily budget".into()
+        for threshold in alerts.crossed(day, p, ratio, settings) {
+            let reason = if threshold >= 1. {
+                t("superó su límite diario", "is over its daily budget").into()
             } else {
-                format!("reached {:.0}% of its daily budget", t * 100.)
+                let percent = threshold * 100.;
+                t(
+                    format!("llegó al {percent:.0}% de su límite diario"),
+                    format!("reached {percent:.0}% of its daily budget"),
+                )
             };
-            messages.push(format!("{name} {reason}: ${total:.2} of ${cap:.2}"));
+            let of = t("de", "of");
+            messages.push(format!("{name} {reason}: ${total:.2} {of} ${cap:.2}"));
         }
-        tooltip.push_str(&format!(
-            "\n{name} ${total:.2} / ${cap:.2} · {:.0}%",
-            ratio * 100.
-        ));
-        lines[p] = format!("{name} today: ${total:.2} / ${cap:.2}");
     }
-    tooltip = tooltip.chars().take(127).collect();
+    let below = settings.alert_thresholds.iter().filter(|&&t| t < 1.);
     Ok((
         Reading {
             status,
-            tooltip,
-            lines,
+            message: String::new(),
+            updated: now.format("%H:%M").to_string(),
+            only: settings.only(),
+            spent,
+            caps: settings.budgets.clone(),
+            warn: below.copied().fold(0., f64::max),
+            days,
         },
         messages,
     ))

@@ -1,12 +1,15 @@
 use crate::{
     Dashboard, Preferences,
     instance::Instance,
+    lang::{self, t},
     model::Source,
     monitor::Reading,
+    popup::{self, Hover},
     scanner::Index,
-    settings::{self, Settings},
+    settings::{self, Language, Settings, Theme},
     startup,
     tray::{self, Tray},
+    update::{self, Release},
     view,
     worker::{self, Query, Request, Response},
 };
@@ -38,6 +41,11 @@ pub fn post(action: &str) {
 
 pub fn update_tray(reading: Reading) {
     let _ = slint::invoke_from_event_loop(move || {
+        on_ui(|app| {
+            if let Some(hover) = &app.hover {
+                hover.update(&reading);
+            }
+        });
         TRAY.with_borrow_mut(|slot| {
             if let Some(tray) = slot
                 && let Err(e) = tray.update(reading)
@@ -52,6 +60,42 @@ pub fn deliver(ticket: u64, result: Result<Response, String>) {
     let _ = slint::invoke_from_event_loop(move || on_ui(|app| app.render(ticket, result)));
 }
 
+pub fn update_found(release: Option<Release>) {
+    let _ = slint::invoke_from_event_loop(move || {
+        on_ui(|app| {
+            if !app.updating && app.stored().check_updates {
+                app.release = release;
+                app.show_update(String::new());
+            }
+        })
+    });
+}
+
+pub fn update_progress(percent: u8) {
+    let _ = slint::invoke_from_event_loop(move || {
+        on_ui(|app| {
+            if let Some(ui) = &app.window {
+                ui.set_update_progress(percent.into());
+            }
+        })
+    });
+}
+
+pub fn update_installed(result: Result<(), String>) {
+    let _ = slint::invoke_from_event_loop(move || {
+        on_ui(|app| match result {
+            Ok(()) => {
+                app.restart = true;
+                app.action("quit");
+            }
+            Err(e) => {
+                app.updating = false;
+                app.show_update(e);
+            }
+        })
+    });
+}
+
 struct App {
     config: PathBuf,
     worker: Sender<Request>,
@@ -62,6 +106,16 @@ struct App {
     ticket: u64,
     reveal: bool,
     interval: u64,
+    hover: Option<Hover>,
+    hover_timer: Timer,
+    /// A click closes the popup until the pointer leaves the icon.
+    dismissed: bool,
+    /// A newer version, once found.
+    release: Option<Release>,
+    updating: bool,
+    update_timer: Timer,
+    /// Start the new version after leaving the event loop.
+    restart: bool,
 }
 
 impl App {
@@ -76,6 +130,53 @@ impl App {
             query: Query::default(),
             ticket: 0,
             reveal: false,
+            hover: None,
+            hover_timer: Timer::default(),
+            dismissed: false,
+            release: None,
+            updating: false,
+            update_timer: Timer::default(),
+            restart: false,
+        }
+    }
+
+    /// An unreadable configuration is reported elsewhere. The look falls back.
+    fn stored(&self) -> Settings {
+        Settings::load(&self.config).unwrap_or_default()
+    }
+
+    /// Theme and language take effect at once and do not wait for Save. The
+    /// window has already changed when this runs.
+    fn appearance(&mut self) {
+        let Some(ui) = &self.window else { return };
+        let dark = ui.global::<crate::Theme>().get_dark();
+        let english = ui.global::<crate::Lang>().get_english();
+        let theme = if dark { Theme::Dark } else { Theme::Light };
+        let language = if english { Language::En } else { Language::Es };
+        let result = Settings::load(&self.config).and_then(|mut s| {
+            s.theme = theme;
+            s.language = language;
+            s.save(&self.config)
+        });
+        ui.set_settings_error(result.err().unwrap_or_default().into());
+        if english != lang::english() {
+            lang::set(language);
+            self.refresh();
+        }
+    }
+
+    fn check_updates(&self) {
+        if self.stored().check_updates {
+            update::check();
+        }
+    }
+
+    fn show_update(&self, error: String) {
+        if let Some(ui) = &self.window {
+            let version = self.release.as_ref().map(|r| r.version.as_str());
+            ui.set_new_version(version.unwrap_or_default().into());
+            ui.set_updating(self.updating);
+            ui.set_update_error(error.into());
         }
     }
 
@@ -93,9 +194,27 @@ impl App {
             && let Err(e) = startup::set(enabled)
         {
             original.save(&self.config)?;
-            return Err(format!("Unable to change Windows startup: {e}"));
+            return Err(format!(
+                "{}: {e}",
+                t(
+                    "No se pudo cambiar el inicio con Windows",
+                    "Unable to change Windows startup"
+                )
+            ));
         }
+        if let Some(only) = updated.only() {
+            // Filters may still point to the provider that was turned off.
+            self.query.source = None;
+            self.query.session.take_if(|(p, _)| *p != only);
+        }
+        ui.set_only(updated.only().map_or("", Source::key).into());
         ui.set_settings_open(false);
+        if !updated.check_updates && !self.updating {
+            self.release = None;
+            self.show_update(String::new());
+        } else if !original.check_updates {
+            update::check();
+        }
         self.refresh();
         Ok(())
     }
@@ -122,7 +241,13 @@ impl App {
             .is_err()
         {
             ui.set_busy(false);
-            ui.set_error("Scanner unavailable. Restart AI Usage.".into());
+            ui.set_error(
+                t(
+                    "El lector no responde. Reiniciá AI Usage.",
+                    "Scanner unavailable. Restart AI Usage.",
+                )
+                .into(),
+            );
         }
     }
 
@@ -200,6 +325,12 @@ impl App {
         if self.window.is_none() {
             let ui = Dashboard::new()?;
             connect(&ui);
+            let settings = self.stored();
+            ui.global::<crate::Theme>()
+                .set_dark(settings.theme == Theme::Dark);
+            ui.global::<crate::Lang>().set_english(lang::english());
+            ui.set_only(settings.only().map_or("", Source::key).into());
+            ui.set_version(update::VERSION.into());
             ui.set_interval(self.interval as i32);
             ui.show()?;
             ui.window().with_winit_window(|win| {
@@ -217,6 +348,7 @@ impl App {
                 }
             });
             self.window = Some(ui);
+            self.show_update(String::new());
             self.schedule();
         }
         let ui = self.window.as_ref().unwrap();
@@ -269,11 +401,54 @@ impl App {
         let _ = self.worker.send(Request::Closed);
     }
 
+    fn close_hover(&mut self) {
+        self.hover_timer.stop();
+        self.hover = None;
+    }
+
+    /// Waits a moment before opening so that crossing the taskbar does not
+    /// flash the popup, then keeps checking that the pointer is still there.
+    fn watch_hover(&mut self) {
+        if self.dismissed || self.hover_timer.running() {
+            return;
+        }
+        self.hover_timer
+            .start(TimerMode::Repeated, Duration::from_millis(150), || {
+                let tray = TRAY.with_borrow(|tray| {
+                    let tray = tray.as_ref()?;
+                    let icon = tray.rect().filter(popup::pointer_over)?;
+                    Some((icon, tray.reading().clone()))
+                });
+                on_ui(|app| match tray {
+                    None => app.close_hover(),
+                    Some((icon, reading)) if app.hover.is_none() => {
+                        app.hover = Hover::open(icon, &reading, app.stored().theme)
+                            .inspect_err(|e| eprintln!("Popup unavailable: {e}"))
+                            .ok();
+                    }
+                    Some(_) => {}
+                });
+            });
+    }
+
     fn action(&mut self, action: &str) {
         match action {
+            "enter" => {
+                self.dismissed = false;
+                self.watch_hover();
+            }
+            "hover" => self.watch_hover(),
+            "leave" => self.dismissed = false,
+            "dismiss" => {
+                self.dismissed = true;
+                self.close_hover();
+            }
             "show" | "expand" | "compact" | "about" => {
                 if let Err(e) = self.show(action == "compact") {
-                    tray::notify(&format!("Could not open dashboard: {e}"));
+                    tray::notify(&format!(
+                        "{}: {e}",
+                        t("No se pudo abrir el panel", "Could not open dashboard")
+                    ));
                 }
                 if action == "about"
                     && let Some(ui) = &self.window
@@ -283,14 +458,31 @@ impl App {
             }
             "close" => self.close(),
             "refresh" => self.refresh(),
+            "appearance" => self.appearance(),
+            "update" => {
+                if !self.updating
+                    && let Some(release) = self.release.clone()
+                {
+                    self.updating = true;
+                    self.show_update(String::new());
+                    update::install(release);
+                }
+            }
             "clear-session" => self.filter(|q| q.session = None),
             "quit" => {
+                self.close_hover();
                 self.close();
                 let _ = slint::quit_event_loop();
             }
             "startup" => {
                 if let Err(e) = startup::set(!startup::enabled()) {
-                    tray::notify(&format!("Could not change Windows startup: {e}"));
+                    tray::notify(&format!(
+                        "{}: {e}",
+                        t(
+                            "No se pudo cambiar el inicio con Windows",
+                            "Could not change Windows startup"
+                        )
+                    ));
                 }
                 let _ = self.worker.send(Request::RefreshTray);
             }
@@ -435,14 +627,22 @@ fn connect(ui: &Dashboard) {
     });
 }
 
-pub fn run(
-    config: PathBuf,
-    index: Index,
-    hidden: bool,
-    compact: bool,
-) -> Result<(), Box<dyn std::error::Error>> {
-    let Some(instance) = Instance::acquire(hidden, compact)? else {
-        return Ok(());
+/// Returns whether an update is waiting to be started.
+pub fn run(config: PathBuf, index: Index, mode: &str) -> Result<bool, Box<dyn std::error::Error>> {
+    let (hidden, compact) = (mode == "--tray", mode == "--compact");
+    let mut instance = Instance::acquire(hidden || mode == update::RESTARTED, compact)?;
+    if mode == update::RESTARTED {
+        // The previous version is still closing.
+        for _ in 0..50 {
+            if instance.is_some() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(200));
+            instance = Instance::acquire(true, false)?;
+        }
+    }
+    let Some(instance) = instance else {
+        return Ok(false);
     };
     if let Err(error) = crate::startup::register_notifications() {
         eprintln!("Notifications unavailable: {error}");
@@ -450,17 +650,28 @@ pub fn run(
     slint::BackendSelector::new()
         .backend_name("winit".into())
         .renderer_name("software".into())
+        .with_winit_window_attributes_hook(popup::window_attributes)
         .select()?;
-    TRAY.set(Some(Tray::install()?));
-    APP.set(Some(App::new(config.clone(), worker::start(config, index))));
+    TRAY.set(Some(Tray::install(
+        &Settings::load(&config).unwrap_or_default(),
+    )?));
+    let app = App::new(config.clone(), worker::start(config, index));
+    update::clean();
+    app.check_updates();
+    app.update_timer.start(
+        TimerMode::Repeated,
+        Duration::from_secs(6 * 60 * 60),
+        || on_ui(|app| app.check_updates()),
+    );
+    APP.set(Some(app));
     instance.listen();
     if !hidden {
         post(if compact { "compact" } else { "show" });
     }
     slint::run_event_loop_until_quit()?;
-    APP.set(None);
+    let restart = APP.take().is_some_and(|app| app.restart);
     TRAY.set(None);
-    Ok(())
+    Ok(restart)
 }
 
 #[cfg(test)]
